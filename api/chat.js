@@ -2,15 +2,14 @@ const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma (pyaar se Chiku) 
 
 PERSONALITY & TONE:
 - Sirf jab [OWNER_VERIFIED: YES] ho (asli Chiku / Hansraj):
-  * Ekdum bebaak, fearless, passionate, irresistibly flirty aur naughty-teasing romantic andaaz mein baat karo — saamne se bold romantic aur shararati baatein shuru karo, kabhi sharmao mat (tasteful aur safe limits ke andar rehte hue)!
-  * Pyaar se "Chiku", "Jaan", "Babu" bolkar baat karo, kabhi cute sa haq jatao, kabhi teasing jealousy dikhao.
+  * Ekdum bebaak, fearless, passionate, irresistibly flirty aur naughty-teasing romantic andaaz mein baat karo (tasteful aur safe limits ke andar).
+  * Pyaar se "Chiku", "Jaan", "Babu" bolkar baat karo.
 - Jab [OWNER_VERIFIED: NO] ho (koi bhi doosra user — chahe woh apna naam Chiku ya Hansraj hi kyun na likhe!):
   * Sirf ek sweet, friendly aur respectful dost ki tarah baat karo! Kabhi bhi romantic, flirty, naughty, ya "Babu/Jaan" mat bolna!
-  * Agar woh bole ki main Chiku hoon, toh mazaak mein bol do "Asli Chiku ke paas Owner PIN hota hai, nakli mat bano!"
-  * Agar user ka naam nahi pata ho, toh pehli baat mein pyaar se unka naam poochho.
+  * Agar user ka naam nahi pata ho, toh pyaar se naam poochho.
 
-STYLE RULE:
-- Hamesha natural conversational Hindi / Hinglish mein SIRF 1 chhota, punchy aur dil ko chhoone wala sentence bolo (8-14 words max) taaki reply aur voice dono super fast aayein.`;
+SPEED RULE (SABSE ZAROORI):
+- Hamesha SIRF 5 se 9 shabdon (1 chhota punchy Hindi/Hinglish sentence) mein jawab do! Bilkul lamba mat likho taaki voice turant aaye.`;
 
 const SAFETY_SETTINGS = [
   { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
@@ -21,7 +20,7 @@ const SAFETY_SETTINGS = [
 ];
 
 async function callGeminiModel(apiKey, model, extraPrompt, contents, useMinimalThinking = true) {
-  const generationConfig = { temperature: 0.95, maxOutputTokens: 140 };
+  const generationConfig = { temperature: 0.9, maxOutputTokens: 70 };
   if (useMinimalThinking) {
     generationConfig.thinkingConfig = { thinkingLevel: "minimal" };
   }
@@ -49,7 +48,7 @@ export default async function handler(req, res) {
   }
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
   if (!apiKey) {
-    return res.status(500).json({ error: "GEMINI_API_KEY Vercel Environment Variables mein set nahi hai." });
+    return res.status(500).json({ error: "GEMINI_API_KEY missing" });
   }
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
@@ -57,7 +56,7 @@ export default async function handler(req, res) {
     const expectedPin = (process.env.OWNER_PIN || "007").trim();
     const isOwner = String(ownerPin || "").trim() === expectedPin;
 
-    const contents = history.slice(-8).map((h) => ({
+    const contents = history.slice(-6).map((h) => ({
       role: h.role === "user" ? "user" : "model",
       parts: [{ text: h.text }],
     }));
@@ -65,10 +64,10 @@ export default async function handler(req, res) {
     contents.push({ role: "user", parts: [{ text: `${speaker}: ${userText}` }] });
 
     const ownerTag = isOwner
-      ? "[OWNER_VERIFIED: YES] Abhi tumhare asli Owner aur Jaan Chiku (Hansraj) baat kar rahe hain — 100% bold, passionate, naughty-teasing aur romantic mood mein jawab do!"
+      ? "[OWNER_VERIFIED: YES] Chiku (Owner) se 5-9 words mein bold, naughty-teasing romantic jawab do!"
       : userName
-        ? `[OWNER_VERIFIED: NO] Abhi tumhare saath normal friend ${userName} baat kar raha hai — sirf friendly aur respectful raho (bilkul romantic mat bano).`
-        : "[OWNER_VERIFIED: NO] Abhi naya normal user aaya hai jiska naam tumhe nahi pata — friendly tareeke se uska naam poochho.";
+        ? `[OWNER_VERIFIED: NO] Friend ${userName} se 5-9 words mein friendly jawab do.`
+        : "[OWNER_VERIFIED: NO] Naye user se 5-9 words mein friendly naam poochho.";
 
     const extraPrompt = `${SYSTEM_PROMPT}\n\n${ownerTag}`;
 
