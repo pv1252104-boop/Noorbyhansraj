@@ -30,6 +30,66 @@ async function tryRoopaKaggleTts(text, baseUrl) {
   }
 }
 
+async function tryGeminiTts(text, voice, apiKey) {
+  if (!apiKey) return null;
+  const models = ["gemini-2.5-flash-preview-tts", "gemini-3.8-flash-tts"];
+  for (const model of models) {
+    try {
+      const gRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text }] }],
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+              },
+            },
+          }),
+          signal: AbortSignal.timeout(6000),
+        }
+      );
+      const data = await gRes.json();
+      const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      if (gRes.ok && inline?.data) {
+        return {
+          audio: inline.data,
+          mimeType: inline.mimeType || "audio/L16;rate=24000",
+          source: model,
+        };
+      }
+    } catch {
+      // try next model
+    }
+  }
+  return null;
+}
+
+async function tryFreeHindiFallback(text) {
+  try {
+    const clean = text.replace(/[*_~`#]/g, "").slice(0, 190).trim();
+    if (!clean) return null;
+    const url = `https://translate.google.com/translate_tts?ie=UTF-8&tl=hi&client=tw-ob&q=${encodeURIComponent(clean)}`;
+    const res = await fetch(url, {
+      headers: { "User-Agent": "Mozilla/5.0" },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok) return null;
+    const arrBuf = await res.arrayBuffer();
+    if (!arrBuf || arrBuf.byteLength < 100) return null;
+    return {
+      audio: Buffer.from(arrBuf).toString("base64"),
+      mimeType: "audio/mpeg",
+      source: "free-hindi-backup",
+    };
+  } catch {
+    return null;
+  }
+}
+
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).send("Method Not Allowed");
@@ -49,32 +109,17 @@ export default async function handler(req, res) {
     }
 
     const apiKey = (process.env.GEMINI_API_KEY || "").trim();
-    if (!apiKey) {
-      return res.status(503).json({ error: "Roopa server offline and GEMINI_API_KEY missing" });
+    const geminiResult = await tryGeminiTts(cleanText, voice, apiKey);
+    if (geminiResult) {
+      return res.status(200).json(geminiResult);
     }
 
-    const gRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: cleanText }] }],
-          generationConfig: {
-            responseModalities: ["AUDIO"],
-            speechConfig: {
-              voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
-            },
-          },
-        }),
-      }
-    );
-    const data = await gRes.json();
-    const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-    if (!gRes.ok || !inline?.data) {
-      return res.status(gRes.status || 500).json({ error: data.error?.message || "TTS error" });
+    const freeBackup = await tryFreeHindiFallback(cleanText);
+    if (freeBackup) {
+      return res.status(200).json(freeBackup);
     }
-    return res.status(200).json({ audio: inline.data, mimeType: inline.mimeType || "audio/wav", source: "gemini-fallback" });
+
+    return res.status(503).json({ error: "All TTS providers unavailable" });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
