@@ -72,9 +72,11 @@ export default async function handler(req, res) {
 
     const extraPrompt = `${SYSTEM_PROMPT}\n\n${ownerTag}`;
 
-    let result = await callGeminiModel(apiKey, "gemini-3.5-flash-lite", extraPrompt, contents);
-    if (!result.ok) {
-      result = await callGeminiModel(apiKey, "gemini-3.5-flash", extraPrompt, contents);
+    const models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-3.5-flash-lite"];
+    let result = { ok: false };
+    for (const m of models) {
+      result = await callGeminiModel(apiKey, m, extraPrompt, contents);
+      if (result.ok) break;
     }
     if (!result.ok) {
       return res.status(result.status || 500).json({ error: result.error || "Gemini API error" });
