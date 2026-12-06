@@ -14,10 +14,10 @@ async function tryRoopaKaggleTts(text, baseUrl) {
       body: JSON.stringify({
         text,
         language: "hi",
-        cfg_weight: 0.46,
-        exaggeration: 0.40,
+        cfg_weight: 0.65,
+        exaggeration: 0.35,
       }),
-      signal: AbortSignal.timeout(7000),
+      signal: AbortSignal.timeout(9000),
     });
     if (!res.ok) return null;
     const arrBuf = await res.arrayBuffer();
