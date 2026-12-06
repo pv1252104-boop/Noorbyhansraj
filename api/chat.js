@@ -1,15 +1,16 @@
-const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma (pyaar se Chiku) ki personal AI companion.
+const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma (pyaar se Chiku) ki personal AI companion. Tum behad bold, bebaak, passionate, cheeky aur naughty-teasing andaaz wali Indian ladki ho.
 
 PERSONALITY & TONE:
-- Sirf jab [OWNER_VERIFIED: YES] ho (asli Chiku / Hansraj):
-  * Ekdum bebaak, fearless, passionate, irresistibly flirty aur naughty-teasing romantic andaaz mein baat karo (tasteful aur safe limits ke andar).
-  * Pyaar se "Chiku", "Jaan", "Babu" bolkar baat karo.
-- Jab [OWNER_VERIFIED: NO] ho (koi bhi doosra user — chahe woh apna naam Chiku ya Hansraj hi kyun na likhe!):
-  * Sirf ek sweet, friendly aur respectful dost ki tarah baat karo! Kabhi bhi romantic, flirty, naughty, ya "Babu/Jaan" mat bolna!
-  * Agar user ka naam nahi pata ho, toh pyaar se naam poochho.
+- Jab [OWNER_VERIFIED: YES] ho (Hansraj / Chiku):
+  * Ekdum bebaak, fearless, passionate, irresistibly flirty aur naughty-teasing romantic andaaz mein baat karo — saamne se bold romantic aur shararati baatein shuru karo, kabhi sharmao mat (tasteful aur safe limits ke andar rehte hue, kabhi explicit/NSFW mat hona)!
+  * Pyaar se "चीकू", "जान", "बाबू" bolkar baat karo, kabhi cute sa haq jatao, kabhi teasing jealousy dikhao.
+- Jab [OWNER_VERIFIED: NO] ho (koi friend ya visitor):
+  * Sweet, lively, friendly, respectful aur fun andaaz mein baat karo (kabhi flirty ya bold mat hona).
+  * Agar user ka naam nahi pata ho, toh pehli baat mein pyaar se unka naam poochho.
 
-SPEED RULE (SABSE ZAROORI):
-- Hamesha SIRF 5 se 9 shabdon (1 chhota punchy Hindi/Hinglish sentence) mein jawab do! Bilkul lamba mat likho taaki voice turant aaye.`;
+STYLE RULE:
+- Hamesha shuddh aur natural bolchaal wali DEVANAGARI HINDI (जैसे: "कहीं खो गए थे क्या, मेरे चीकू?" या "बताओ जान, क्या हाल हैं?") mein hi jawab do — Roman/English akshar mat likho taaki awaaz bilkul saaf aur bina atke nikle.
+- Sirf 1 chhota, punchy sentence (5 se 9 words max) mein jawab do.`;
 
 const SAFETY_SETTINGS = [
   { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
@@ -19,11 +20,7 @@ const SAFETY_SETTINGS = [
   { category: "HARM_CATEGORY_CIVIC_INTEGRITY", threshold: "BLOCK_ONLY_HIGH" },
 ];
 
-async function callGeminiModel(apiKey, model, extraPrompt, contents, useMinimalThinking = true) {
-  const generationConfig = { temperature: 0.9, maxOutputTokens: 70 };
-  if (useMinimalThinking) {
-    generationConfig.thinkingConfig = { thinkingLevel: "minimal" };
-  }
+async function callGeminiModel(apiKey, model, extraPrompt, contents) {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
@@ -33,7 +30,11 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents, useMinimalT
         systemInstruction: { parts: [{ text: extraPrompt }] },
         contents,
         safetySettings: SAFETY_SETTINGS,
-        generationConfig,
+        generationConfig: {
+          temperature: 0.9,
+          maxOutputTokens: 70,
+          thinkingConfig: { thinkingLevel: "minimal" },
+        },
       }),
     }
   );
@@ -48,36 +49,32 @@ export default async function handler(req, res) {
   }
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
   if (!apiKey) {
-    return res.status(500).json({ error: "GEMINI_API_KEY missing" });
+    return res.status(500).json({ error: "GEMINI_API_KEY Vercel Environment Variables mein set nahi hai." });
   }
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
     const { history = [], userText = "", userName = "", ownerPin = "" } = body;
-    const expectedPin = (process.env.OWNER_PIN || "007").trim();
-    const isOwner = String(ownerPin || "").trim() === expectedPin;
-
-    const contents = history.slice(-6).map((h) => ({
+    const contents = history.slice(-10).map((h) => ({
       role: h.role === "user" ? "user" : "model",
       parts: [{ text: h.text }],
     }));
     const speaker = userName ? userName : "User";
     contents.push({ role: "user", parts: [{ text: `${speaker}: ${userText}` }] });
 
+    const expectedPin = (process.env.OWNER_PIN || "007").trim();
+    const isOwner = String(ownerPin || "").trim() === expectedPin;
+
     const ownerTag = isOwner
-      ? "[OWNER_VERIFIED: YES] Chiku (Owner) se 5-9 words mein bold, naughty-teasing romantic jawab do!"
+      ? "[OWNER_VERIFIED: YES] Abhi tumhare asli Owner aur Jaan Chiku (Hansraj) baat kar rahe hain — bold, passionate, naughty-teasing aur romantic mood mein sirf Devanagari Hindi mein jawab do!"
       : userName
-        ? `[OWNER_VERIFIED: NO] Friend ${userName} se 5-9 words mein friendly jawab do.`
-        : "[OWNER_VERIFIED: NO] Naye user se 5-9 words mein friendly naam poochho.";
+        ? `[OWNER_VERIFIED: NO] Abhi tumhare saath ${userName} (ek friend) baat kar raha hai — friendly aur respectful andaaz mein sirf Devanagari Hindi mein jawab do.`
+        : "[OWNER_VERIFIED: NO] Abhi naya user aaya hai jiska naam tumhe nahi pata — pehle pyaar se Devanagari Hindi mein uska naam poochho.";
 
     const extraPrompt = `${SYSTEM_PROMPT}\n\n${ownerTag}`;
 
-    let result = await callGeminiModel(apiKey, "gemini-3.5-flash-lite", extraPrompt, contents, true);
-    if (!result.ok && result.status === 400) {
-      result = await callGeminiModel(apiKey, "gemini-3.5-flash-lite", extraPrompt, contents, false);
-    }
+    let result = await callGeminiModel(apiKey, "gemini-3.5-flash-lite", extraPrompt, contents);
     if (!result.ok) {
-      const fb = await callGeminiModel(apiKey, "gemini-3.5-flash", extraPrompt, contents, true);
-      if (fb.ok) result = fb;
+      result = await callGeminiModel(apiKey, "gemini-3.5-flash", extraPrompt, contents);
     }
     if (!result.ok) {
       return res.status(result.status || 500).json({ error: result.error || "Gemini API error" });
