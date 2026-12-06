@@ -1,3 +1,4 @@
+```javascript
 const DEFAULT_ROOPA_URL = "https://catsup-uncorrupt-clump.ngrok-free.dev";
 
 async function tryRoopaKaggleTts(text, baseUrl) {
@@ -17,7 +18,7 @@ async function tryRoopaKaggleTts(text, baseUrl) {
         cfg_weight: 0.46,
         exaggeration: 0.40,
       }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(4500),
     });
     if (!res.ok) return null;
     const arrBuf = await res.arrayBuffer();
@@ -78,3 +79,4 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 }
+```
