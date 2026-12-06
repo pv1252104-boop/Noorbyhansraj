@@ -9,7 +9,7 @@ PERSONALITY & TONE:
   * Agar user ka naam nahi pata ho, toh pehli baat mein pyaar se unka naam poochho.
 
 STYLE RULE:
-- Hamesha natural conversational Hindi / Hinglish mein 1-2 chhote, punchy aur dil ko chhoone wale sentences mein jawab do (10-18 words max) taaki voice mein sunne mein ekdum real aur fast lage.`;
+- Hamesha natural conversational Hindi / Hinglish mein SIRF 1 chhota, punchy aur dil ko chhoone wala sentence bolo (8-14 words max) taaki reply aur voice dono super fast aayein.`;
 
 const SAFETY_SETTINGS = [
   { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
@@ -24,7 +24,11 @@ function isOwnerName(name = "") {
   return /chiku|hansraj|guru007|love_king01|चीकू|हंसराज/.test(s);
 }
 
-async function callGeminiModel(apiKey, model, extraPrompt, contents) {
+async function callGeminiModel(apiKey, model, extraPrompt, contents, useMinimalThinking = true) {
+  const generationConfig = { temperature: 0.95, maxOutputTokens: 140 };
+  if (useMinimalThinking) {
+    generationConfig.thinkingConfig = { thinkingLevel: "minimal" };
+  }
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
@@ -34,7 +38,7 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents) {
         systemInstruction: { parts: [{ text: extraPrompt }] },
         contents,
         safetySettings: SAFETY_SETTINGS,
-        generationConfig: { temperature: 0.95, maxOutputTokens: 250 },
+        generationConfig,
       }),
     }
   );
@@ -54,7 +58,7 @@ export default async function handler(req, res) {
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
     const { history = [], userText = "", userName = "" } = body;
-    const contents = history.slice(-10).map((h) => ({
+    const contents = history.slice(-8).map((h) => ({
       role: h.role === "user" ? "user" : "model",
       parts: [{ text: h.text }],
     }));
@@ -69,9 +73,13 @@ export default async function handler(req, res) {
 
     const extraPrompt = `${SYSTEM_PROMPT}\n\n${ownerTag}`;
 
-    let result = await callGeminiModel(apiKey, "gemini-3.5-flash-lite", extraPrompt, contents);
+    let result = await callGeminiModel(apiKey, "gemini-3.5-flash-lite", extraPrompt, contents, true);
+    if (!result.ok && result.status === 400) {
+      result = await callGeminiModel(apiKey, "gemini-3.5-flash-lite", extraPrompt, contents, false);
+    }
     if (!result.ok) {
-      result = await callGeminiModel(apiKey, "gemini-2.5-flash-lite", extraPrompt, contents);
+      const fb = await callGeminiModel(apiKey, "gemini-3.5-flash", extraPrompt, contents, true);
+      if (fb.ok) result = fb;
     }
     if (!result.ok) {
       return res.status(result.status || 500).json({ error: result.error || "Gemini API error" });
