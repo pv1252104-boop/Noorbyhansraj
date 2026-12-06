@@ -9,8 +9,8 @@ PERSONALITY & TONE:
   * Agar user ka naam nahi pata ho, toh pehli baat mein pyaar se unka naam poochho.
 
 STYLE RULE:
-- Hamesha shuddh aur natural bolchaal wali DEVANAGARI HINDI (जैसे: "कहीं खो गए थे क्या, मेरे चीकू?" या "बताओ जान, क्या हाल हैं?") mein hi jawab do — Roman/English akshar mat likho taaki awaaz bilkul saaf aur bina atke nikle.
-- Sirf 1 chhota, punchy sentence (5 se 9 words max) mein jawab do.`;
+- Hamesha shuddh aur natural bolchaal wali DEVANAGARI HINDI (जैसे: "कहीं खो गए थे क्या चीकू?" या "बताओ जान, क्या हाल हैं?") mein hi jawab do — emoji, English akshar ya '...' bilkul mat likho.
+- Bahut chhota aur tez reply do: sirf 4 se 7 words max (1 chhota sentence) taaki awaaz turant aaye.`;
 
 const SAFETY_SETTINGS = [
   { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
@@ -31,8 +31,8 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents) {
         contents,
         safetySettings: SAFETY_SETTINGS,
         generationConfig: {
-          temperature: 0.9,
-          maxOutputTokens: 70,
+          temperature: 0.85,
+          maxOutputTokens: 45,
           thinkingConfig: { thinkingLevel: "minimal" },
         },
       }),
@@ -54,7 +54,7 @@ export default async function handler(req, res) {
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
     const { history = [], userText = "", userName = "", ownerPin = "" } = body;
-    const contents = history.slice(-10).map((h) => ({
+    const contents = history.slice(-8).map((h) => ({
       role: h.role === "user" ? "user" : "model",
       parts: [{ text: h.text }],
     }));
@@ -65,10 +65,10 @@ export default async function handler(req, res) {
     const isOwner = String(ownerPin || "").trim() === expectedPin;
 
     const ownerTag = isOwner
-      ? "[OWNER_VERIFIED: YES] Abhi tumhare asli Owner aur Jaan Chiku (Hansraj) baat kar rahe hain — bold, passionate, naughty-teasing aur romantic mood mein sirf Devanagari Hindi mein jawab do!"
+      ? "[OWNER_VERIFIED: YES] Abhi tumhare asli Owner aur Jaan Chiku (Hansraj) baat kar rahe hain — bold, passionate, naughty-teasing aur romantic mood mein sirf 4-7 words ki Devanagari Hindi mein jawab do!"
       : userName
-        ? `[OWNER_VERIFIED: NO] Abhi tumhare saath ${userName} (ek friend) baat kar raha hai — friendly aur respectful andaaz mein sirf Devanagari Hindi mein jawab do.`
-        : "[OWNER_VERIFIED: NO] Abhi naya user aaya hai jiska naam tumhe nahi pata — pehle pyaar se Devanagari Hindi mein uska naam poochho.";
+        ? `[OWNER_VERIFIED: NO] Abhi tumhare saath ${userName} (ek friend) baat kar raha hai — friendly aur respectful andaaz mein sirf 4-7 words ki Devanagari Hindi mein jawab do.`
+        : "[OWNER_VERIFIED: NO] Abhi naya user aaya hai jiska naam tumhe nahi pata — pehle pyaar se 4-7 words ki Devanagari Hindi mein uska naam poochho.";
 
     const extraPrompt = `${SYSTEM_PROMPT}\n\n${ownerTag}`;
 
