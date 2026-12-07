@@ -1,5 +1,20 @@
 const DEFAULT_ROOPA_URL = "https://catsup-uncorrupt-clump.ngrok-free.dev";
 
+function getGeminiKeys() {
+  const raw = [
+    process.env.GEMINI_API_KEY,
+    process.env.GEMINI_KEYS,
+    process.env.GEMINI_API_KEY_1,
+    process.env.GEMINI_API_KEY_2,
+    process.env.GEMINI_API_KEY_3,
+    process.env.GEMINI_API_KEY_4,
+    process.env.GEMINI_API_KEY_5,
+  ]
+    .filter(Boolean)
+    .join(",");
+  return [...new Set(raw.split(/[\s,;]+/).map((k) => k.trim()).filter(Boolean))];
+}
+
 async function isRoopaAlive(baseUrl) {
   const clean = String(baseUrl || "").replace(/\/+$/, "");
   if (!clean.startsWith("http")) return false;
@@ -52,37 +67,38 @@ async function tryRoopaKaggleTts(text, baseUrl) {
   }
 }
 
-async function tryGeminiTts(text, voice, apiKey) {
-  if (!apiKey) return null;
-  try {
-    const gRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text }] }],
-          generationConfig: {
-            responseModalities: ["AUDIO"],
-            speechConfig: {
-              voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+async function tryGeminiTts(text, voice, keys) {
+  for (const apiKey of keys) {
+    try {
+      const gRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text }] }],
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+              },
             },
-          },
-        }),
-        signal: AbortSignal.timeout(3500),
+          }),
+          signal: AbortSignal.timeout(3500),
+        }
+      );
+      const data = await gRes.json();
+      const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      if (gRes.ok && inline?.data) {
+        return {
+          audio: inline.data,
+          mimeType: inline.mimeType || "audio/L16;rate=24000",
+          source: "gemini-2.5-flash-preview-tts",
+        };
       }
-    );
-    const data = await gRes.json();
-    const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-    if (gRes.ok && inline?.data) {
-      return {
-        audio: inline.data,
-        mimeType: inline.mimeType || "audio/L16;rate=24000",
-        source: "gemini-2.5-flash-preview-tts",
-      };
+    } catch {
+      // try next key
     }
-  } catch {
-    // fast fallback to free MP3
   }
   return null;
 }
@@ -127,8 +143,8 @@ export default async function handler(req, res) {
       return res.status(200).json(roopaResult);
     }
 
-    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
-    const geminiResult = await tryGeminiTts(cleanText, voice, apiKey);
+    const keys = getGeminiKeys();
+    const geminiResult = await tryGeminiTts(cleanText, voice, keys);
     if (geminiResult) {
       return res.status(200).json(geminiResult);
     }
