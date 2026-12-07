@@ -1,10 +1,30 @@
 const DEFAULT_ROOPA_URL = "https://catsup-uncorrupt-clump.ngrok-free.dev";
 
-async function tryRoopaKaggleTts(text, baseUrl) {
-  const url = `${String(baseUrl || "").replace(/\/+$/, "")}/tts`;
-  if (!url.startsWith("http")) return null;
+async function isRoopaAlive(baseUrl) {
+  const clean = String(baseUrl || "").replace(/\/+$/, "");
+  if (!clean.startsWith("http")) return false;
   try {
-    const res = await fetch(url, {
+    const res = await fetch(`${clean}/health`, {
+      method: "GET",
+      headers: {
+        "ngrok-skip-browser-warning": "true",
+        "Bypass-Tunnel-Reminder": "true",
+      },
+      signal: AbortSignal.timeout(1200),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function tryRoopaKaggleTts(text, baseUrl) {
+  const clean = String(baseUrl || "").replace(/\/+$/, "");
+  if (!clean.startsWith("http")) return null;
+  const alive = await isRoopaAlive(clean);
+  if (!alive) return null;
+  try {
+    const res = await fetch(`${clean}/tts`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -14,16 +34,19 @@ async function tryRoopaKaggleTts(text, baseUrl) {
       body: JSON.stringify({
         text,
         language: "hi",
-        cfg_weight: 0.65,
-        exaggeration: 0.35,
+        cfg_weight: 0.55,
+        exaggeration: 0.28,
       }),
       signal: AbortSignal.timeout(9000),
     });
     if (!res.ok) return null;
     const arrBuf = await res.arrayBuffer();
     if (!arrBuf || arrBuf.byteLength <= 44) return null;
-    const b64 = Buffer.from(arrBuf).toString("base64");
-    return { audio: b64, mimeType: "audio/wav", source: "roopa-kaggle" };
+    return {
+      audio: Buffer.from(arrBuf).toString("base64"),
+      mimeType: "audio/wav",
+      source: "roopa-kaggle",
+    };
   } catch {
     return null;
   }
@@ -31,38 +54,35 @@ async function tryRoopaKaggleTts(text, baseUrl) {
 
 async function tryGeminiTts(text, voice, apiKey) {
   if (!apiKey) return null;
-  const models = ["gemini-2.5-flash-preview-tts", "gemini-3.8-flash-tts"];
-  for (const model of models) {
-    try {
-      const gRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text }] }],
-            generationConfig: {
-              responseModalities: ["AUDIO"],
-              speechConfig: {
-                voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
-              },
+  try {
+    const gRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text }] }],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
             },
-          }),
-          signal: AbortSignal.timeout(6000),
-        }
-      );
-      const data = await gRes.json();
-      const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-      if (gRes.ok && inline?.data) {
-        return {
-          audio: inline.data,
-          mimeType: inline.mimeType || "audio/L16;rate=24000",
-          source: model,
-        };
+          },
+        }),
+        signal: AbortSignal.timeout(3500),
       }
-    } catch {
-      // try next model
+    );
+    const data = await gRes.json();
+    const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+    if (gRes.ok && inline?.data) {
+      return {
+        audio: inline.data,
+        mimeType: inline.mimeType || "audio/L16;rate=24000",
+        source: "gemini-2.5-flash-preview-tts",
+      };
     }
+  } catch {
+    // fast fallback to free MP3
   }
   return null;
 }
@@ -74,7 +94,7 @@ async function tryFreeHindiFallback(text) {
     const url = `https://translate.google.com/translate_tts?ie=UTF-8&tl=hi&client=tw-ob&q=${encodeURIComponent(clean)}`;
     const res = await fetch(url, {
       headers: { "User-Agent": "Mozilla/5.0" },
-      signal: AbortSignal.timeout(4500),
+      signal: AbortSignal.timeout(3000),
     });
     if (!res.ok) return null;
     const arrBuf = await res.arrayBuffer();
