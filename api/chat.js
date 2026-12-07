@@ -89,13 +89,12 @@ export default async function handler(req, res) {
     const models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash"];
 
     let lastResult = { ok: false, status: 500, error: "Gemini API error" };
-    for (const apiKey of keys) {
-      for (const m of models) {
+    for (const m of models) {
+      for (const apiKey of keys) {
         lastResult = await callGeminiModel(apiKey, m, extraPrompt, contents);
         if (lastResult.ok) {
           return res.status(200).json({ reply: lastResult.reply });
         }
-        if (lastResult.status === 429) break;
       }
     }
     return res.status(lastResult.status || 500).json({ error: lastResult.error || "Gemini API error" });
