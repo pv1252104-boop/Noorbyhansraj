@@ -20,6 +20,21 @@ const SAFETY_SETTINGS = [
   { category: "HARM_CATEGORY_CIVIC_INTEGRITY", threshold: "BLOCK_ONLY_HIGH" },
 ];
 
+function getGeminiKeys() {
+  const raw = [
+    process.env.GEMINI_API_KEY,
+    process.env.GEMINI_KEYS,
+    process.env.GEMINI_API_KEY_1,
+    process.env.GEMINI_API_KEY_2,
+    process.env.GEMINI_API_KEY_3,
+    process.env.GEMINI_API_KEY_4,
+    process.env.GEMINI_API_KEY_5,
+  ]
+    .filter(Boolean)
+    .join(",");
+  return [...new Set(raw.split(/[\s,;]+/).map((k) => k.trim()).filter(Boolean))];
+}
+
 async function callGeminiModel(apiKey, model, extraPrompt, contents) {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -47,8 +62,8 @@ export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).send("Method Not Allowed");
   }
-  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
-  if (!apiKey) {
+  const keys = getGeminiKeys();
+  if (!keys.length) {
     return res.status(500).json({ error: "GEMINI_API_KEY Vercel Environment Variables mein set nahi hai." });
   }
   try {
@@ -71,17 +86,19 @@ export default async function handler(req, res) {
         : "[OWNER_VERIFIED: NO] Abhi naya user aaya hai jiska naam tumhe nahi pata — pehle pyaar se 4-7 words ki Devanagari Hindi mein uska naam poochho.";
 
     const extraPrompt = `${SYSTEM_PROMPT}\n\n${ownerTag}`;
+    const models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash"];
 
-    const models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-3.5-flash-lite"];
-    let result = { ok: false };
-    for (const m of models) {
-      result = await callGeminiModel(apiKey, m, extraPrompt, contents);
-      if (result.ok) break;
+    let lastResult = { ok: false, status: 500, error: "Gemini API error" };
+    for (const apiKey of keys) {
+      for (const m of models) {
+        lastResult = await callGeminiModel(apiKey, m, extraPrompt, contents);
+        if (lastResult.ok) {
+          return res.status(200).json({ reply: lastResult.reply });
+        }
+        if (lastResult.status === 429) break;
+      }
     }
-    if (!result.ok) {
-      return res.status(result.status || 500).json({ error: result.error || "Gemini API error" });
-    }
-    return res.status(200).json({ reply: result.reply });
+    return res.status(lastResult.status || 500).json({ error: lastResult.error || "Gemini API error" });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
