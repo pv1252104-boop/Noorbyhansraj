@@ -86,7 +86,8 @@ export default async function handler(req, res) {
         : "[OWNER_VERIFIED: NO] Abhi naya user aaya hai jiska naam tumhe nahi pata — pehle pyaar se 4-7 words ki Devanagari Hindi mein uska naam poochho.";
 
     const extraPrompt = `${SYSTEM_PROMPT}\n\n${ownerTag}`;
-    const models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash"];
+    const models = ["gemini-3.5-flash-lite", "gemini-3.5-flash"];
+   
 
     let lastResult = { ok: false, status: 500, error: "Gemini API error" };
     for (const m of models) {
