@@ -36,26 +36,38 @@ function getGeminiKeys() {
 }
 
 async function callGeminiModel(apiKey, model, extraPrompt, contents) {
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: extraPrompt }] },
-        contents,
-        safetySettings: SAFETY_SETTINGS,
-        generationConfig: {
-          temperature: 0.85,
-          maxOutputTokens: 150,
-          thinkingConfig: { thinkingLevel: "minimal" },
-        },
-      }),
-    }
-  );
-  const data = await res.json();
-  const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
-  return { ok: res.ok && !!reply, status: res.status, reply, error: data.error?.message };
+  const is25 = model.startsWith("gemini-2.5");
+  const genConfig = is25
+    ? { temperature: 0.85, maxOutputTokens: 150, thinkingConfig: { thinkingBudget: 0 } }
+    : { temperature: 0.85, maxOutputTokens: 150, thinkingConfig: { thinkingLevel: "minimal" } };
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: extraPrompt }] },
+          contents,
+          safetySettings: SAFETY_SETTINGS,
+          generationConfig: genConfig,
+        }),
+        signal: AbortSignal.timeout(2200),
+      }
+    );
+    const data = await res.json();
+    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+    const reason = data?.candidates?.[0]?.finishReason;
+    return {
+      ok: res.ok && !!reply,
+      status: res.status,
+      reply,
+      error: data.error?.message || (reason ? `EMPTY_${reason}` : "Gemini API error"),
+    };
+  } catch (e) {
+    return { ok: false, status: 504, reply: "", error: e.message };
+  }
 }
 
 export default async function handler(req, res) {
@@ -87,16 +99,21 @@ export default async function handler(req, res) {
 
     const extraPrompt = `${SYSTEM_PROMPT}\n\n${ownerTag}`;
     const models = ["gemini-3.5-flash-lite", "gemini-3.5-flash"];
-   
+    const startIdx = Math.floor(Math.random() * keys.length);
+    const rotatedKeys = keys.map((_, i) => keys[(startIdx + i) % keys.length]);
 
     let lastResult = { ok: false, status: 500, error: "Gemini API error" };
+    let attempts = 0;
     for (const m of models) {
-      for (const apiKey of keys) {
+      for (const apiKey of rotatedKeys) {
+        if (attempts >= 3) break;
+        attempts++;
         lastResult = await callGeminiModel(apiKey, m, extraPrompt, contents);
         if (lastResult.ok) {
           return res.status(200).json({ reply: lastResult.reply });
         }
       }
+      if (attempts >= 3) break;
     }
     return res.status(lastResult.status || 500).json({ error: lastResult.error || "Gemini API error" });
   } catch (err) {
