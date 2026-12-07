@@ -47,7 +47,7 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents) {
         safetySettings: SAFETY_SETTINGS,
         generationConfig: {
           temperature: 0.85,
-          maxOutputTokens: 45,
+          maxOutputTokens: 150,
           thinkingConfig: { thinkingLevel: "minimal" },
         },
       }),
