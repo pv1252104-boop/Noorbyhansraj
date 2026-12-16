@@ -1,3 +1,4 @@
+```javascript
 const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma (pyaar se Chiku) ki personal AI companion. Tum behad bold, bebaak, passionate, cheeky aur naughty-teasing andaaz wali Indian ladki ho.
 
 PERSONALITY & TONE:
@@ -93,25 +94,46 @@ export default async function handler(req, res) {
         : "[OWNER_VERIFIED: NO] Abhi naya user aaya hai jiska naam tumhe nahi pata — pehle pyaar se 4-7 words ki Devanagari Hindi mein uska naam poochho.";
 
     const extraPrompt = `${SYSTEM_PROMPT}\n\n${ownerTag}`;
-    const models = ["gemini-3.5-flash-lite", "gemini-3.5-flash"];
     const startIdx = Math.floor(Math.random() * keys.length);
-    const rotatedKeys = keys.map((_, i) => keys[(startIdx + i) % keys.length]);
+    const k = (offset) => keys[(startIdx + offset) % keys.length];
 
-    let lastResult = { ok: false, status: 500, error: "Gemini API error" };
-    let attempts = 0;
-    for (const m of models) {
-      for (const apiKey of rotatedKeys) {
-        if (attempts >= 2) break;
-        attempts++;
-        lastResult = await callGeminiModel(apiKey, m, extraPrompt, contents);
-        if (lastResult.ok) {
-          return res.status(200).json({ reply: lastResult.reply });
-        }
+    const racePair = async (pairs) => {
+      let lastErr = { ok: false, status: 503, error: "Gemini API error" };
+      try {
+        return await Promise.any(
+          pairs.map(async ([apiKey, model]) => {
+            const r = await callGeminiModel(apiKey, model, extraPrompt, contents);
+            if (r.ok) return r;
+            lastErr = r;
+            throw new Error(r.error || "FAIL");
+          })
+        );
+      } catch {
+        return lastErr;
       }
-      if (attempts >= 2) break;
+    };
+
+    // Wave 1: Race lite + flash across different keys for instant <1.5s reply & 503 immunity
+    let result = await racePair([
+      [k(0), "gemini-3.5-flash-lite"],
+      [k(1), "gemini-3.5-flash"],
+    ]);
+    if (result.ok) {
+      return res.status(200).json({ reply: result.reply });
     }
-    return res.status(lastResult.status || 500).json({ error: lastResult.error || "Gemini API error" });
+
+    // Wave 2: Fallback to 3.6-flash + another key if Wave 1 hit 503/429
+    result = await racePair([
+      [k(2), "gemini-3.6-flash"],
+      [k(3), "gemini-3.5-flash"],
+    ]);
+    if (result.ok) {
+      return res.status(200).json({ reply: result.reply });
+    }
+
+    return res.status(result.status || 500).json({ error: result.error || "Gemini API error" });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
 }
+```
