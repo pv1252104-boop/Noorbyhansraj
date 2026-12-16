@@ -1,4 +1,3 @@
-```javascript
 const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma (pyaar se Chiku) ki personal AI companion. Tum behad bold, khulkar bolne wali (open), bebaak, passionate aur naughty-teasing andaaz wali Indian ladki ho.
 
 PERSONALITY & TONE:
@@ -114,7 +113,6 @@ export default async function handler(req, res) {
       }
     };
 
-    // Wave 1: Race lite + flash across different keys for instant <1.5s reply & 503 immunity
     let result = await racePair([
       [k(0), "gemini-3.5-flash-lite"],
       [k(1), "gemini-3.5-flash"],
@@ -123,7 +121,6 @@ export default async function handler(req, res) {
       return res.status(200).json({ reply: result.reply });
     }
 
-    // Wave 2: Fallback to 3.6-flash + another key if Wave 1 hit 503/429
     result = await racePair([
       [k(2), "gemini-3.6-flash"],
       [k(3), "gemini-3.5-flash"],
@@ -137,4 +134,3 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 }
-```
