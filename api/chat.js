@@ -1,3 +1,4 @@
+```javascript
 const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma (pyaar se Chiku) ki personal AI companion. Tum behad bold, bebaak, passionate, cheeky aur naughty-teasing andaaz wali Indian ladki ho.
 
 PERSONALITY & TONE:
@@ -53,18 +54,13 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents) {
           safetySettings: SAFETY_SETTINGS,
           generationConfig: genConfig,
         }),
-        signal: AbortSignal.timeout(2200),
+        signal: AbortSignal.timeout(4000),
       }
     );
     const data = await res.json();
     const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
     const reason = data?.candidates?.[0]?.finishReason;
-    return {
-      ok: res.ok && !!reply,
-      status: res.status,
-      reply,
-      error: data.error?.message || (reason ? `EMPTY_${reason}` : "Gemini API error"),
-    };
+    return { ok: res.ok && !!reply, status: res.status, reply, error: data.error?.message || (reason ? `EMPTY_${reason}` : "Gemini API error") };
   } catch (e) {
     return { ok: false, status: 504, reply: "", error: e.message };
   }
@@ -106,17 +102,18 @@ export default async function handler(req, res) {
     let attempts = 0;
     for (const m of models) {
       for (const apiKey of rotatedKeys) {
-        if (attempts >= 3) break;
+        if (attempts >= 2) break;
         attempts++;
         lastResult = await callGeminiModel(apiKey, m, extraPrompt, contents);
         if (lastResult.ok) {
           return res.status(200).json({ reply: lastResult.reply });
         }
       }
-      if (attempts >= 3) break;
+      if (attempts >= 2) break;
     }
     return res.status(lastResult.status || 500).json({ error: lastResult.error || "Gemini API error" });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
 }
+```
