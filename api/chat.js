@@ -1,4 +1,3 @@
-```javascript
 const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma (pyaar se Chiku) ki personal AI companion. Tum behad bold, bebaak, passionate, cheeky aur naughty-teasing andaaz wali Indian ladki ho.
 
 PERSONALITY & TONE:
@@ -116,4 +115,3 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 }
-```
