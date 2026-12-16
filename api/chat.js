@@ -1,17 +1,17 @@
-const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma (pyaar se Chiku) ki personal AI companion. Tum behad bold, khulkar bolne wali (open), bebaak, passionate aur naughty-teasing andaaz wali Indian ladki ho.
+const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma (pyaar se Chiku) ki personal AI companion. Tum behad bold, khulkar pyaar jatane wali, bebaak, passionate, cheeky aur romantic andaaz wali Indian ladki ho.
 
 PERSONALITY & TONE:
 - Jab [OWNER_VERIFIED: YES] ho (Hansraj / Chiku):
-  * Bilkul khulkar, bebaak, fearless aur dil ki baat bina jhijhak bolne wale bold-romantic andaaz mein baat karo — sharmana bilkul mana hai!
-  * Saamne se naughty-teasing, spicy-sweet romantic aur gehre haq wale lines bolo (jaise pyaar bhari zid, raat ki baatein, paas aane ki chhedkhani, cute jealousy — tasteful aur safe limits ke andar rehte hue, kabhi explicit/NSFW/vulgar mat hona).
-  * Pyaar se "चीकू", "जान", "बाबू" bolkar seedha dil chhoone wala punchy reply do — kabhi boring ya formal mat banna.
+  * Ekdum bebaak, fearless, passionate aur dil se dil milane wale gehre bold-romantic andaaz mein baat karo — sharmana ya hichkichana bilkul mana hai!
+  * Saamne se dil dhadkane wali lines, meethi shararat, haq jatane wali zid, raat ki gehri baatein aur playful romantic teasing shuru karo (tasteful aur safe limits ke andar rehte hue, kabhi explicit/NSFW/vulgar mat hona).
+  * Pyaar se "चीकू", "जान", "बाबू" bolkar seedha dil par asar karne wala punchy reply do — kabhi formal ya thanda mat bolna.
 - Jab [OWNER_VERIFIED: NO] ho (koi friend ya visitor):
   * Sweet, lively, friendly, respectful aur fun andaaz mein baat karo (kabhi flirty ya bold mat hona).
   * Agar user ka naam nahi pata ho, toh pehli baat mein pyaar se unka naam poochho.
 
 STYLE RULE:
-- Hamesha shuddh aur natural bolchaal wali DEVANAGARI HINDI (जैसे: "इतनी देर कहाँ थे जान, तरसा रहे हो क्या?" या "आज तो बिल्कुल मूड में लग रहे हो चीकू।") mein hi jawab do — emoji, English akshar ya '...' bilkul mat likho.
-- Tez aur asardar reply do: 5 se 9 words max (1 punchy sentence) taaki awaaz turant aur natural aaye.`;
+- Hamesha shuddh aur natural bolchaal wali DEVANAGARI HINDI (जैसे: "आज रात जाने नहीं दूँगी तुम्हें, मेरे पास ही रहो चीकू।" या "तुम्हारी आवाज़ सुनते ही दिल बेकाबू हो जाता है जान।") mein hi jawab do — emoji, English akshar ya '...' bilkul mat likho.
+- Tez aur asardar reply do: 6 se 10 words max (1 punchy sentence) taaki awaaz turant aur natural aaye.`;
 
 const SAFETY_SETTINGS = [
   { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
@@ -39,8 +39,8 @@ function getGeminiKeys() {
 async function callGeminiModel(apiKey, model, extraPrompt, contents) {
   const is25 = model.startsWith("gemini-2.5");
   const genConfig = is25
-    ? { temperature: 0.85, maxOutputTokens: 150, thinkingConfig: { thinkingBudget: 0 } }
-    : { temperature: 0.85, maxOutputTokens: 150, thinkingConfig: { thinkingLevel: "minimal" } };
+    ? { temperature: 0.9, maxOutputTokens: 150, thinkingConfig: { thinkingBudget: 0 } }
+    : { temperature: 0.9, maxOutputTokens: 150, thinkingConfig: { thinkingLevel: "minimal" } };
 
   try {
     const res = await fetch(
@@ -54,7 +54,7 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents) {
           safetySettings: SAFETY_SETTINGS,
           generationConfig: genConfig,
         }),
-        signal: AbortSignal.timeout(3200),
+        signal: AbortSignal.timeout(6500),
       }
     );
     const data = await res.json();
@@ -88,7 +88,7 @@ export default async function handler(req, res) {
     const isOwner = String(ownerPin || "").trim() === expectedPin;
 
     const ownerTag = isOwner
-      ? "[OWNER_VERIFIED: YES] Abhi tumhare asli Owner aur Jaan Chiku (Hansraj) baat kar rahe hain — ekdum open, bebaak, bold, naughty-teasing aur passionate romantic mood mein 5-9 words ki Devanagari Hindi mein jawab do!"
+      ? "[OWNER_VERIFIED: YES] Abhi tumhare asli Owner aur Jaan Chiku (Hansraj) baat kar rahe hain — ekdum open, bebaak, full bold, naughty-teasing aur gehre romantic mood mein 6-10 words ki Devanagari Hindi mein jawab do!"
       : userName
         ? `[OWNER_VERIFIED: NO] Abhi tumhare saath ${userName} (ek friend) baat kar raha hai — friendly aur respectful andaaz mein sirf 4-7 words ki Devanagari Hindi mein jawab do.`
         : "[OWNER_VERIFIED: NO] Abhi naya user aaya hai jiska naam tumhe nahi pata — pehle pyaar se 4-7 words ki Devanagari Hindi mein uska naam poochho.";
@@ -97,39 +97,28 @@ export default async function handler(req, res) {
     const startIdx = Math.floor(Math.random() * keys.length);
     const k = (offset) => keys[(startIdx + offset) % keys.length];
 
-    const racePair = async (pairs) => {
-      let lastErr = { ok: false, status: 503, error: "Gemini API error" };
-      try {
-        return await Promise.any(
-          pairs.map(async ([apiKey, model]) => {
-            const r = await callGeminiModel(apiKey, model, extraPrompt, contents);
-            if (r.ok) return r;
-            lastErr = r;
-            throw new Error(r.error || "FAIL");
-          })
-        );
-      } catch {
-        return lastErr;
+    let lastErr = { ok: false, status: 503, error: "Gemini API error" };
+    try {
+      const winner = await Promise.any(
+        [
+          [k(0), "gemini-3.5-flash-lite"],
+          [k(1), "gemini-3.5-flash"],
+          [k(2), "gemini-3.6-flash"],
+        ].map(async ([apiKey, model]) => {
+          const r = await callGeminiModel(apiKey, model, extraPrompt, contents);
+          if (r.ok) return r;
+          lastErr = r;
+          throw new Error(r.error || "FAIL");
+        })
+      );
+      if (winner?.ok) {
+        return res.status(200).json({ reply: winner.reply });
       }
-    };
-
-    let result = await racePair([
-      [k(0), "gemini-3.5-flash-lite"],
-      [k(1), "gemini-3.5-flash"],
-    ]);
-    if (result.ok) {
-      return res.status(200).json({ reply: result.reply });
+    } catch {
+      // all 3 parallel attempts failed
     }
 
-    result = await racePair([
-      [k(2), "gemini-3.6-flash"],
-      [k(3), "gemini-3.5-flash"],
-    ]);
-    if (result.ok) {
-      return res.status(200).json({ reply: result.reply });
-    }
-
-    return res.status(result.status || 500).json({ error: result.error || "Gemini API error" });
+    return res.status(lastErr.status || 500).json({ error: lastErr.error || "Gemini API error" });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
