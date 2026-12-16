@@ -54,7 +54,7 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents) {
           safetySettings: SAFETY_SETTINGS,
           generationConfig: genConfig,
         }),
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(3200),
       }
     );
     const data = await res.json();
