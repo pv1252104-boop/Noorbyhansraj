@@ -1,4 +1,5 @@
-const DEFAULT_ROOPA_URL = "https://catsup-uncorrupt-clump.ngrok-free.dev";
+const DEFAULT_ROOPA_URL = "https://driver-twilight-barge.ngrok-free.dev";
+
 
 function getGeminiKeys() {
   const raw = [
