@@ -1,9 +1,4 @@
 const DEFAULT_VOICE = "Kore";
-const TTS_MODELS = [
-  (process.env.GEMINI_TTS_MODEL || "").trim(),
-  "gemini-2.5-flash-preview-tts",
-  "gemini-3.8-flash-tts",
-].filter(Boolean);
 
 function getGeminiKeys() {
   const raw = [
@@ -51,19 +46,10 @@ async function callSingleGeminiTts(apiKey, model, text, voice) {
   throw new Error(`${model}:${gRes.status}:${errMsg}`);
 }
 
-async function tryGeminiTtsFast(text, voice, keys) {
+async function tryModelAcrossAllKeys(model, text, voice, keys) {
   if (!keys.length) return { ok: false, error: "NO_KEYS" };
-  const models = [...new Set(TTS_MODELS)];
-  const start = Math.floor(Math.random() * keys.length);
-  const jobs = [];
-  for (let i = 0; i < Math.min(3, keys.length); i++) {
-    const key = keys[(start + i) % keys.length];
-    for (const model of models) {
-      jobs.push(callSingleGeminiTts(key, model, text, voice));
-    }
-  }
   try {
-    const res = await Promise.any(jobs);
+    const res = await Promise.any(keys.map((k) => callSingleGeminiTts(k, model, text, voice)));
     return { ok: true, data: res };
   } catch (e) {
     const first = e?.errors?.[0]?.message || e?.message || "GEMINI_TTS_FAIL";
@@ -97,11 +83,10 @@ export default async function handler(req, res) {
   const keys = getGeminiKeys();
 
   if (req.method === "GET") {
-    const test = await tryGeminiTtsFast("नमस्ते चीकू", DEFAULT_VOICE, keys);
+    const test = await tryModelAcrossAllKeys("gemini-2.5-flash-preview-tts", "नमस्ते बाबू", DEFAULT_VOICE, keys);
     return res.status(200).json({
       voice: DEFAULT_VOICE,
       keysCount: keys.length,
-      models: [...new Set(TTS_MODELS)],
       geminiOk: test.ok,
       source: test.ok ? test.data.source : "FAILED",
       error: test.ok ? null : test.error,
@@ -115,16 +100,19 @@ export default async function handler(req, res) {
     const cleanText = String(text || "").trim();
     if (!cleanText) return res.status(400).json({ error: "Empty text" });
 
-    const geminiAttempt = await tryGeminiTtsFast(cleanText, DEFAULT_VOICE, keys);
-    if (geminiAttempt.ok) return res.status(200).json(geminiAttempt.data);
+    const primary = await tryModelAcrossAllKeys("gemini-2.5-flash-preview-tts", cleanText, DEFAULT_VOICE, keys);
+    if (primary.ok) return res.status(200).json(primary.data);
+
+    const secondary = await tryModelAcrossAllKeys("gemini-3.8-flash-tts", cleanText, DEFAULT_VOICE, keys);
+    if (secondary.ok) return res.status(200).json(secondary.data);
 
     const freeBackup = await tryFreeHindiFallback(cleanText);
     if (freeBackup) {
-      res.setHeader("X-TTS-Fallback-Reason", String(geminiAttempt.error || "").slice(0, 120));
+      res.setHeader("X-TTS-Fallback-Reason", String(secondary.error || primary.error || "").slice(0, 120));
       return res.status(200).json(freeBackup);
     }
 
-    return res.status(503).json({ error: geminiAttempt.error || "All TTS providers unavailable" });
+    return res.status(503).json({ error: secondary.error || primary.error || "All TTS providers unavailable" });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
