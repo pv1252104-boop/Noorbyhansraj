@@ -30,7 +30,7 @@ async function callSingleGeminiTts(apiKey, text, voice) {
           },
         },
       }),
-      signal: AbortSignal.timeout(5500),
+      signal: AbortSignal.timeout(9000),
     }
   );
   const data = await gRes.json();
@@ -49,7 +49,11 @@ async function callSingleGeminiTts(apiKey, text, voice) {
 async function tryGeminiTtsFast(text, voice, keys) {
   if (!keys.length) return { ok: false, error: "NO_KEYS" };
   const start = Math.floor(Math.random() * keys.length);
-  const picked = [keys[start % keys.length], keys[(start + 1) % keys.length]];
+  const picked = [
+    keys[start % keys.length],
+    keys[(start + 1) % keys.length],
+    keys[(start + 2) % keys.length],
+  ];
   try {
     const res = await Promise.any([...new Set(picked)].map((k) => callSingleGeminiTts(k, text, voice)));
     return { ok: true, data: res };
@@ -66,7 +70,7 @@ async function tryFreeHindiFallback(text) {
     const url = `https://translate.google.com/translate_tts?ie=UTF-8&tl=hi&client=tw-ob&q=${encodeURIComponent(clean)}`;
     const res = await fetch(url, {
       headers: { "User-Agent": "Mozilla/5.0" },
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(2000),
     });
     if (!res.ok) return null;
     const arrBuf = await res.arrayBuffer();
