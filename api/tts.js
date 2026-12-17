@@ -1,4 +1,9 @@
 const DEFAULT_VOICE = "Kore";
+const TTS_MODELS = [
+  (process.env.GEMINI_TTS_MODEL || "").trim(),
+  "gemini-2.5-flash-preview-tts",
+  "gemini-3.8-flash-tts",
+].filter(Boolean);
 
 function getGeminiKeys() {
   const raw = [
@@ -15,9 +20,9 @@ function getGeminiKeys() {
   return [...new Set(raw.split(/[\s,;]+/).map((k) => k.trim()).filter(Boolean))];
 }
 
-async function callSingleGeminiTts(apiKey, text, voice) {
+async function callSingleGeminiTts(apiKey, model, text, voice) {
   const gRes = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -39,23 +44,26 @@ async function callSingleGeminiTts(apiKey, text, voice) {
     return {
       audio: inline.data,
       mimeType: inline.mimeType || "audio/L16;rate=24000",
-      source: `gemini-${voice.toLowerCase()}`,
+      source: `${model}:${voice.toLowerCase()}`,
     };
   }
   const errMsg = data?.error?.message || `HTTP_${gRes.status}`;
-  throw new Error(`${gRes.status}:${errMsg}`);
+  throw new Error(`${model}:${gRes.status}:${errMsg}`);
 }
 
 async function tryGeminiTtsFast(text, voice, keys) {
   if (!keys.length) return { ok: false, error: "NO_KEYS" };
+  const models = [...new Set(TTS_MODELS)];
   const start = Math.floor(Math.random() * keys.length);
-  const picked = [
-    keys[start % keys.length],
-    keys[(start + 1) % keys.length],
-    keys[(start + 2) % keys.length],
-  ];
+  const jobs = [];
+  for (let i = 0; i < Math.min(3, keys.length); i++) {
+    const key = keys[(start + i) % keys.length];
+    for (const model of models) {
+      jobs.push(callSingleGeminiTts(key, model, text, voice));
+    }
+  }
   try {
-    const res = await Promise.any([...new Set(picked)].map((k) => callSingleGeminiTts(k, text, voice)));
+    const res = await Promise.any(jobs);
     return { ok: true, data: res };
   } catch (e) {
     const first = e?.errors?.[0]?.message || e?.message || "GEMINI_TTS_FAIL";
@@ -93,6 +101,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       voice: DEFAULT_VOICE,
       keysCount: keys.length,
+      models: [...new Set(TTS_MODELS)],
       geminiOk: test.ok,
       source: test.ok ? test.data.source : "FAILED",
       error: test.ok ? null : test.error,
