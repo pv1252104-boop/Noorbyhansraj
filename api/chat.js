@@ -163,10 +163,16 @@ export default async function handler(req, res) {
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
     const { history = [], userText = "", userName = "", ownerPin = "", mode = "", image = "", imageMimeType = "image/jpeg" } = body;
-   const latestTurn = { role: "user", parts: [{ text: `${speaker}: ${userText}` }] };
+   
    
 
-    if (CRISIS_REGEX.test(String(userText || ""))) {
+    const latestParts = [{ text: `${speaker}: ${userText || "Yeh photo dekho aur pyaara sa reaction do."}` }];
+if (image && typeof image === "string" && image.length < 3_000_000) {
+  const safeMime = /^image\/(jpeg|png|webp|gif)$/i.test(String(imageMimeType || "")) ? String(imageMimeType) : "image/jpeg";
+  latestParts.push({ inline_data: { mime_type: safeMime, data: image } });
+}
+const latestTurn = { role: "user", parts: latestParts };
+   
       return res.status(200).json({
         reply: CRISIS_REPLY,
         source: "crisis-support",
