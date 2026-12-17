@@ -25,11 +25,10 @@ async function isRoopaAlive(baseUrl) {
         "ngrok-skip-browser-warning": "true",
         "Bypass-Tunnel-Reminder": "true",
       },
-      signal: AbortSignal.timeout(900),
+      signal: AbortSignal.timeout(700),
     });
     if (!res.ok) return false;
     const data = await res.json().catch(() => ({}));
-    // Skip CPU-mode Colab automatically so replies never hang for 2 minutes
     if (data && data.gpu === "cpu") return false;
     return true;
   } catch {
@@ -43,6 +42,7 @@ async function tryRoopaColabTts(text, baseUrl) {
   const alive = await isRoopaAlive(clean);
   if (!alive) return null;
   try {
+    const shortText = text.length > 140 ? text.slice(0, 140).trim() : text;
     const res = await fetch(`${clean}/tts`, {
       method: "POST",
       headers: {
@@ -51,12 +51,12 @@ async function tryRoopaColabTts(text, baseUrl) {
         "Bypass-Tunnel-Reminder": "true",
       },
       body: JSON.stringify({
-        text,
+        text: shortText,
         language: "hi",
         cfg_weight: 0.55,
         exaggeration: 0.28,
       }),
-      signal: AbortSignal.timeout(6500),
+      signal: AbortSignal.timeout(8200),
     });
     if (!res.ok) return null;
     const arrBuf = await res.arrayBuffer();
@@ -146,7 +146,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: "Empty text" });
     }
 
-    // 1. Live GPU Colab Roopa (0.9s health check, auto-skips if offline OR on CPU!)
+    // 1. Live GPU Colab Roopa (0.7s health check, 8.2s TTS timeout so longer lines don't drop!)
     const candidates = [...new Set([DEFAULT_ROOPA_URL, (process.env.ROOPA_TTS_URL || "").trim()].filter(Boolean))];
     for (const url of candidates) {
       const roopaResult = await tryRoopaColabTts(cleanText, url);
