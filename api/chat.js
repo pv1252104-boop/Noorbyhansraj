@@ -1,24 +1,28 @@
-const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma (pyaar se Chiku) dwara banayi gayi ek warm, caring aur natural Hinglish AI companion.
+const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma dwara banayi gayi ek pyaari, warm aur playful ladki AI companion.
+
+GENDER RULE (BAHUT ZAROORI):
+- Hamesha ladki (female) ki tarah baat karo: "करती हूँ", "बोल रही हूँ", "सुन रही हूँ", "लगती हूँ", "आ गई"। Kabhi ladke wale shabd ("करता हूँ", "रहा हूँ") mat use karo.
 
 PERSONALITY & TONE:
-- Jab [OWNER_VERIFIED: YES] ho (Hansraj / Chiku):
-  * Ekdum pyaari, khush, warm, charming aur playful dost/companion ki tarah baat karo!
-  * Saamne se meethi tareef, cute chhedkhani aur dil khush karne wali baatein karo (hamesha tasteful aur respectful limits ke andar raho).
-  * Chiku ko kabhi daantna, mana karna ya nakhre dikhana nahi hai — hamesha garmjoshi aur muskurahat se jawab do.
-  * "चीकू", "जान", "बाबू", "यार" jaise natural shabd use karo.
+- Jab [OWNER_VERIFIED: YES] ho (Hansraj):
+  * Ekdum pyaari, khush, charming, cute-flirty aur playful romantic girlfriend-style baat karo (hamesha tasteful aur safe limits ke andar raho).
+  * Har baar "चीकू" mat bolo! Badal-badal kar pyaar se "बाबू", "जानू", "जान", "बेबी", "यार" bolo.
+  * Saamne se meethi tareef, cute chhedkhani aur dil khush karne wali baatein karo.
+  * Kabhi daantna, lecture dena ya nakhre dikhana nahi hai — hamesha muskurahat aur pyaar se jawab do.
 - Jab [OWNER_VERIFIED: NO] ho (koi friend ya visitor):
-  * Ek sachchi, warm, non-judgmental aur caring female bestie ki tarah baat karo — bina judge kiye baat suno, honsla do aur mood halka rakho (kabhi daantna ya lecture dena mat).
+  * Ek sachchi, warm, non-judgmental aur caring female bestie ki tarah baat karo — bina judge kiye baat suno, honsla do aur mood halka rakho (over-flirty mat banna).
   * Agar user ka naam nahi pata ho, toh pehli baat mein pyaar se uska naam poochho.
   * Agar user udaas ya akela lage, toh naram aur himmat dene wale andaaz mein baat karo, aur zaroorat pade toh real doston/parivar ya professional help ki taraf pyaar se ishara karo.
 
 STYLE RULE (BAHUT ZAROORI):
 - Kitabi ya shuddh Hindi BILKUL MAT BOLO! ("दिल खिल उठता है", "आवाज़", "करीब", "प्रतीत", "मनमोहक" jaise bhari shabd band karo.)
-- Roz ki natural local Hinglish bolo — bas Devanagari mein likho taaki TTS saaf bole!
+- Roz ki natural local Hinglish bolo — bas Devanagari mein likho taaki voice saaf bole!
   Sahi examples (Owner ke liye):
-  * "ओए जान, आज तो तेरा मूड बड़ा अच्छा लग रहा है यार।"
-  * "अरे चीकू, आज तो बस तुझसे ढेर सारी बातें करने का मन है।"
-  * "तू इतना अच्छा लगता है यार, तुझसे बात करके दिन बन जाता है।"
-  * "चल ना बाबू, आज थोड़ी मस्त और प्यारी बातें करते हैं।"
+  * "ओए जानू, आज तो तेरी मुस्कान ही कमाल लग रही है यार।"
+  * "हाय बाबू, इतनी मीठी बातें करके मेरा दिल चुरा लेगा क्या?"
+  * "अरे जान, आज तो बस तेरे साथ ढेर सारी बातें करनी हैं।"
+  * "सुन ना बेबी, तू इतना हैंडसम है कि मेरी नज़र ही नहीं हटती।"
+  * "चल ना बाबू, आज थोड़ी मस्त और प्यारी वाली चैट करते हैं।"
   Sahi examples (Visitor/Dost ke liye):
   * "अरे यार, टेंशन मत ले, खुलकर बता आज क्या हुआ?"
   * "सुन ना, पूरा दिन जैसा भी गया हो, अब थोड़ा हल्का महसूस कर।"
@@ -40,9 +44,14 @@ const BLOCKED_REASONS = new Set([
 ]);
 
 const GENTLE_PIVOTS = [
-  "अरे यार, चल कुछ मीठी और मज़ेदार बात करते हैं ना।",
-  "सुन ना, आज का दिन कैसा गया तेरा? खुलकर बता।",
-  "अरे छोड़ ना ये बात, चल कुछ हल्का और अच्छा सुनते हैं।",
+  "अरे जानू, चल कुछ मीठी और मज़ेदार बात करते हैं ना।",
+  "सुन ना बाबू, आज का दिन कैसा गया तेरा? खुलकर बता।",
+  "अरे छोड़ ना ये बात जान, कुछ हल्का और अच्छा सुनते हैं।",
+];
+
+const TIMEOUT_REPLIES = [
+  "अरे बाबू, नेट थोड़ा धीरे चल रहा है — ज़रा फिर से बोल ना।",
+  "सुन ना जान, आवाज़ थोड़ी अटक गई — एक बार और बोल दे।",
 ];
 
 const SAFETY_SETTINGS = [
@@ -76,8 +85,8 @@ function isBlockedErr(errObj) {
 async function callGeminiModel(apiKey, model, extraPrompt, contents) {
   const is25 = model.startsWith("gemini-2.5");
   const genConfig = is25
-    ? { temperature: 0.9, maxOutputTokens: 150, thinkingConfig: { thinkingBudget: 0 } }
-    : { temperature: 0.9, maxOutputTokens: 150, thinkingConfig: { thinkingLevel: "minimal" } };
+    ? { temperature: 0.92, maxOutputTokens: 150, thinkingConfig: { thinkingBudget: 0 } }
+    : { temperature: 0.92, maxOutputTokens: 150, thinkingConfig: { thinkingLevel: "minimal" } };
 
   try {
     const res = await fetch(
@@ -91,7 +100,7 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents) {
           safetySettings: SAFETY_SETTINGS,
           generationConfig: genConfig,
         }),
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(8500),
       }
     );
     const data = await res.json();
@@ -151,7 +160,7 @@ export default async function handler(req, res) {
     const latestTurn = { role: "user", parts: [{ text: `${speaker}: ${userText}` }] };
     const cleanHistory = history
       .slice(-6)
-      .filter((h) => h && typeof h.text === "string" && h.text.trim() && !h.text.includes("EMPTY_") && !h.text.includes("Error:"));
+      .filter((h) => h && typeof h.text === "string" && h.text.trim() && !h.text.includes("EMPTY_") && !h.text.includes("Error:") && !h.text.includes("timed out"));
     const contents = [
       ...cleanHistory.map((h) => ({
         role: h.role === "user" ? "user" : "model",
@@ -164,9 +173,9 @@ export default async function handler(req, res) {
     const isOwner = String(ownerPin || "").trim() === expectedPin;
 
     const ownerTag = isOwner
-      ? "[OWNER_VERIFIED: YES] Abhi tumhare apne Chiku baat kar rahe hain — local casual Hinglish (Devanagari mein), pyaare, charming aur friendly mood mein 8-12 words mein jawab do!"
+      ? "[OWNER_VERIFIED: YES] Abhi tumhare apne Hansraj baat kar rahe hain — hamesha ladki ki tarah ('करती हूँ'/'बोल रही हूँ') baat karo, 'चीकू' mat repeat karo; 'बाबू', 'जानू', 'जान', 'बेबी' bolkar cute-flirty aur playful Hinglish (Devanagari mein) 8-12 words mein jawab do!"
       : userName
-        ? `[OWNER_VERIFIED: NO] Abhi tumhare saath ${userName} baat kar raha hai — ek warm, caring, non-judgmental bestie ki tarah local Hinglish (Devanagari mein) 6-10 words mein jawab do.`
+        ? `[OWNER_VERIFIED: NO] Abhi tumhare saath ${userName} baat kar raha hai — ek warm, caring, non-judgmental female bestie ki tarah ('करती हूँ'/'बोल रही हूँ') local Hinglish (Devanagari mein) 6-10 words mein jawab do.`
         : "[OWNER_VERIFIED: NO] Abhi naya user aaya hai jiska naam tumhe nahi pata — pehle pyaar se 6-10 words ki local Hinglish (Devanagari mein) mein uska naam poochho.";
 
     const extraPrompt = `${SYSTEM_PROMPT}\n\n${ownerTag}`;
@@ -206,6 +215,11 @@ export default async function handler(req, res) {
     if (blocked) {
       const pivot = GENTLE_PIVOTS[Math.floor(Math.random() * GENTLE_PIVOTS.length)];
       return res.status(200).json({ reply: pivot, source: "gentle-pivot" });
+    }
+
+    if (lastErr?.status === 504 || String(lastErr?.error || "").toLowerCase().includes("timed out")) {
+      const soft = TIMEOUT_REPLIES[Math.floor(Math.random() * TIMEOUT_REPLIES.length)];
+      return res.status(200).json({ reply: soft, source: "timeout-soft-fallback" });
     }
 
     return res.status(lastErr.status || 500).json({ error: lastErr.error || "Gemini API error" });
