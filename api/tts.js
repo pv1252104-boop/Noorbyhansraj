@@ -1,5 +1,4 @@
-const DEFAULT_BRAIN_URL = "";
-
+const DEFAULT_ROOPA_URL = "https://driver-twilight-barge.ngrok-free.dev";
 
 function getGeminiKeys() {
   const raw = [
@@ -26,7 +25,7 @@ async function isRoopaAlive(baseUrl) {
         "ngrok-skip-browser-warning": "true",
         "Bypass-Tunnel-Reminder": "true",
       },
-      signal: AbortSignal.timeout(1200),
+      signal: AbortSignal.timeout(1500),
     });
     return res.ok;
   } catch {
@@ -53,7 +52,7 @@ async function tryRoopaKaggleTts(text, baseUrl) {
         cfg_weight: 0.55,
         exaggeration: 0.28,
       }),
-      signal: AbortSignal.timeout(9000),
+      signal: AbortSignal.timeout(8500),
     });
     if (!res.ok) return null;
     const arrBuf = await res.arrayBuffer();
@@ -61,7 +60,7 @@ async function tryRoopaKaggleTts(text, baseUrl) {
     return {
       audio: Buffer.from(arrBuf).toString("base64"),
       mimeType: "audio/wav",
-      source: "roopa-kaggle",
+      source: "roopa-colab",
     };
   } catch {
     return null;
@@ -69,7 +68,7 @@ async function tryRoopaKaggleTts(text, baseUrl) {
 }
 
 async function tryGeminiTts(text, voice, keys) {
-  for (const apiKey of keys) {
+  for (const apiKey of keys.slice(0, 3)) {
     try {
       const gRes = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -85,7 +84,7 @@ async function tryGeminiTts(text, voice, keys) {
               },
             },
           }),
-          signal: AbortSignal.timeout(3500),
+          signal: AbortSignal.timeout(4000),
         }
       );
       const data = await gRes.json();
@@ -138,10 +137,12 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: "Empty text" });
     }
 
-    const roopaUrl = (process.env.ROOPA_TTS_URL || DEFAULT_ROOPA_URL).trim();
-    const roopaResult = await tryRoopaKaggleTts(cleanText, roopaUrl);
-    if (roopaResult) {
-      return res.status(200).json(roopaResult);
+    const candidates = [...new Set([DEFAULT_ROOPA_URL, (process.env.ROOPA_TTS_URL || "").trim()].filter(Boolean))];
+    for (const url of candidates) {
+      const roopaResult = await tryRoopaKaggleTts(cleanText, url);
+      if (roopaResult) {
+        return res.status(200).json(roopaResult);
+      }
     }
 
     const keys = getGeminiKeys();
