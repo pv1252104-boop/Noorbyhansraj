@@ -1,5 +1,6 @@
 const DEFAULT_VOICE = "Kore";
 const EDGE_VOICE = "hi-IN-SwaraNeural";
+let koreCooldownUntil = 0;
 
 function getGeminiKeys() {
   const raw = [
@@ -58,9 +59,11 @@ async function callSingleGeminiTts(apiKey, model, text, voice) {
   throw new Error(`${model}:${gRes.status}:${errMsg}`);
 }
 
-// Sequential rotation: burns ONLY 1 key per reply (3 keys = full 30/day instead of 10/day!)
 async function tryModelSequentially(model, text, voice, keys) {
   if (!keys.length) return { ok: false, error: "NO_KEYS" };
+  if (Date.now() < koreCooldownUntil) {
+    return { ok: false, error: "KORE_429_COOLDOWN" };
+  }
   const start = Math.floor(Math.random() * keys.length);
   let lastErr = "GEMINI_TTS_FAIL";
   for (let i = 0; i < keys.length; i++) {
@@ -75,10 +78,12 @@ async function tryModelSequentially(model, text, voice, keys) {
       }
     }
   }
+  if (String(lastErr).includes("429") || String(lastErr).toLowerCase().includes("quota")) {
+    koreCooldownUntil = Date.now() + 10 * 60 * 1000;
+  }
   return { ok: false, error: lastErr };
 }
 
-// Unlimited, Rs.0, natural Indian female Hindi voice via Microsoft Edge-TTS
 async function tryEdgeTts(text) {
   try {
     const mod = await import("msedge-tts");
@@ -161,18 +166,15 @@ export default async function handler(req, res) {
     const cleanText = String(text || "").trim();
     if (!cleanText) return res.status(400).json({ error: "Empty text" });
 
-    // 1. Sequential Kore on gemini-2.5-flash-preview-tts (saves 3x quota!)
     const primary = await tryModelSequentially("gemini-2.5-flash-preview-tts", cleanText, DEFAULT_VOICE, keys);
     if (primary.ok) return res.status(200).json(primary.data);
 
-    // 2. Unlimited free natural Indian female voice (Edge-TTS hi-IN-SwaraNeural)
     const edge = await tryEdgeTts(cleanText);
     if (edge) {
       res.setHeader("X-TTS-Fallback-Reason", String(primary.error || "").slice(0, 120));
       return res.status(200).json(edge);
     }
 
-    // 3. Last resort so Noor is never silent
     const freeBackup = await tryFreeHindiFallback(cleanText);
     if (freeBackup) return res.status(200).json(freeBackup);
 
