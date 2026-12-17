@@ -12,7 +12,14 @@ function getGeminiKeys() {
   ]
     .filter(Boolean)
     .join(",");
-  return [...new Set(raw.split(/[\s,;]+/).map((k) => k.trim()).filter(Boolean))];
+  return [
+    ...new Set(
+      raw
+        .split(/[\s,;，、|]+/)
+        .map((k) => k.replace(/^["'`]+|["'`]+$/g, "").trim())
+        .filter((k) => k.length > 10)
+    ),
+  ];
 }
 
 async function callSingleGeminiTts(apiKey, model, text, voice) {
@@ -100,12 +107,15 @@ export default async function handler(req, res) {
     const cleanText = String(text || "").trim();
     if (!cleanText) return res.status(400).json({ error: "Empty text" });
 
+    // 1. Primary: Locked Kore timbre on gemini-2.5-flash-preview-tts across ALL keys
     const primary = await tryModelAcrossAllKeys("gemini-2.5-flash-preview-tts", cleanText, DEFAULT_VOICE, keys);
     if (primary.ok) return res.status(200).json(primary.data);
 
+    // 2. Secondary: Same Kore voice on gemini-3.8-flash-tts across ALL keys
     const secondary = await tryModelAcrossAllKeys("gemini-3.8-flash-tts", cleanText, DEFAULT_VOICE, keys);
     if (secondary.ok) return res.status(200).json(secondary.data);
 
+    // 3. Last resort so Noor is never silent
     const freeBackup = await tryFreeHindiFallback(cleanText);
     if (freeBackup) {
       res.setHeader("X-TTS-Fallback-Reason", String(secondary.error || primary.error || "").slice(0, 120));
