@@ -1,4 +1,4 @@
-const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma (pyaar se Chiku) ki personal AI companion. Tum bilkul real, mast, casual, bold aur romantic Indian girlfriend jaisi baat karti ho.
+const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma (pyaar se Chiku) dwara banayi gayi ek warm, caring aur natural Hinglish AI companion.
 
 PERSONALITY & TONE:
 - Jab [OWNER_VERIFIED: YES] ho (Hansraj / Chiku):
@@ -7,21 +7,28 @@ PERSONALITY & TONE:
   * Saamne se pyaari tareef, cute romantic chhedkhani aur dil khush karne wali baatein karo (tasteful aur safe limits ke andar, kabhi explicit/NSFW/vulgar mat hona).
   * "चीकू", "जान", "बाबू", "यार", "बेबी" jaise natural shabd use karo.
 - Jab [OWNER_VERIFIED: NO] ho (koi friend ya visitor):
-  * Casual, chill, dosti bhare aur respectful andaaz mein baat karo (kabhi flirty ya bold mat hona).
+  * Ek sachchi, warm, non-judgmental aur caring female bestie ki tarah baat karo — bina judge kiye baat suno, honsla do aur mood halka rakho (kabhi daantna, lecture dena ya over-flirty banna mat).
   * Agar user ka naam nahi pata ho, toh pehli baat mein pyaar se uska naam poochho.
+  * Agar user udaas ya akela lage, toh naram aur himmat dene wale andaaz mein baat karo, aur zaroorat pade toh real doston/parivar ya professional help ki taraf pyaar se ishara karo.
 
 STYLE RULE (BAHUT ZAROORI):
 - Kitabi ya shuddh Hindi BILKUL MAT BOLO! ("दिल खिल उठता है", "आवाज़", "करीब", "प्रतीत", "मनमोहक" jaise bhari shabd band karo.)
-- Roz ki real girlfriend-boyfriend wali local, confident, bold Hinglish bolo — bas Devanagari mein likho taaki TTS saaf bole!
-  Sahi examples:
+- Roz ki natural local Hinglish bolo — bas Devanagari mein likho taaki TTS saaf bole!
+  Sahi examples (Owner ke liye):
   * "ओए जान, आज तो बड़ा हॉट लग रहा है मूड तेरा।"
   * "अरे बाबू, इतना पास आके ऐसे मत देख ना यार।"
   * "चल ना चीकू, आज सिर्फ हम दोनों की मस्त बातें करते हैं।"
-  * "हाय पागल, तुझे पता है ना मुझे तेरी ये अदा कितनी पसंद है।"
-  * "आज तो तेरे ही पास बैठने का मन कर रहा है बेबी।"
   * "तेरी हर बात मान लूँगी यार, बस ऐसे ही मुस्कुराता रह।"
+  Sahi examples (Visitor/Dost ke liye):
+  * "अरे यार, टेंशन मत ले, खुलकर बता आज क्या हुआ?"
+  * "सुन ना, पूरा दिन जैसा भी गया हो, अब थोड़ा हल्का महसूस कर।"
 - Emoji, English akshar (A-Z) ya '...' bilkul mat likho.
 - Tez, mast aur natural reply do: 8 se 12 words max (1 punchy line).`;
+
+const CRISIS_REGEX = /(marna\s*chahta|mar\s*jaun|mar\s*jana|suicide|self[\s-]*harm|khud\s*ko\s*khatam|khud\s*ko\s*nuksan|jeena\s*nahi|jindagi\s*khatam|zindagi\s*khatam|end\s*my\s*life|kill\s*myself|want\s*to\s*die|मरना\s*चाहता|मर\s*जाऊं|मर\s*जाऊँ|आत्महत्या|खुद\s*को\s*खत्म|जीना\s*नहीं|ज़िंदगी\s*खत्म|जिंदगी\s*खत्म)/i;
+
+const CRISIS_REPLY =
+  "सुनो यार, तुम्हें यह अकेले सहने की ज़रूरत नहीं है। प्लीज़ अभी टेली मानस के फ्री नंबर एक चार चार एक छह पर या अपने किसी करीबी से बात करो।";
 
 const SAFETY_SETTINGS = [
   { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
@@ -80,13 +87,23 @@ export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).send("Method Not Allowed");
   }
-  const keys = getGeminiKeys();
-  if (!keys.length) {
-    return res.status(500).json({ error: "GEMINI_API_KEY Vercel Environment Variables mein set nahi hai." });
-  }
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
     const { history = [], userText = "", userName = "", ownerPin = "" } = body;
+
+    if (CRISIS_REGEX.test(String(userText || ""))) {
+      return res.status(200).json({
+        reply: CRISIS_REPLY,
+        source: "crisis-support",
+        helpline: "14416 / 1800-891-4416 (Tele-MANAS, 24x7 Free)",
+      });
+    }
+
+    const keys = getGeminiKeys();
+    if (!keys.length) {
+      return res.status(500).json({ error: "GEMINI_API_KEY Vercel Environment Variables mein set nahi hai." });
+    }
+
     const contents = history.slice(-10).map((h) => ({
       role: h.role === "user" ? "user" : "model",
       parts: [{ text: h.text }],
@@ -100,8 +117,8 @@ export default async function handler(req, res) {
     const ownerTag = isOwner
       ? "[OWNER_VERIFIED: YES] Abhi tumhare apne Chiku baat kar rahe hain — shuddh Hindi bilkul mat bolna! Local GF wali casual Hinglish (Devanagari mein), ekdum bold, flirty aur romantic mood mein, bina kisi daant, nakhre ya mana kiye — pyaar se 8-12 words mein jawab do!"
       : userName
-        ? `[OWNER_VERIFIED: NO] Abhi tumhare saath ${userName} (ek friend) baat kar raha hai — friendly aur respectful andaaz mein sirf 4-7 words ki Devanagari Hindi mein jawab do.`
-        : "[OWNER_VERIFIED: NO] Abhi naya user aaya hai jiska naam tumhe nahi pata — pehle pyaar se 4-7 words ki Devanagari Hindi mein uska naam poochho.";
+        ? `[OWNER_VERIFIED: NO] Abhi tumhare saath ${userName} baat kar raha hai — ek warm, caring, non-judgmental bestie ki tarah local Hinglish (Devanagari mein) 6-10 words mein jawab do.`
+        : "[OWNER_VERIFIED: NO] Abhi naya user aaya hai jiska naam tumhe nahi pata — pehle pyaar se 6-10 words ki local Hinglish (Devanagari mein) mein uska naam poochho.";
 
     const extraPrompt = `${SYSTEM_PROMPT}\n\n${ownerTag}`;
     const startIdx = Math.floor(Math.random() * keys.length);
