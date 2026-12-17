@@ -29,6 +29,7 @@ async function isRoopaAlive(baseUrl) {
     });
     if (!res.ok) return false;
     const data = await res.json().catch(() => ({}));
+    // Skip CPU-mode Colab automatically so replies never hang for 2 minutes
     if (data && data.gpu === "cpu") return false;
     return true;
   } catch {
@@ -145,6 +146,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: "Empty text" });
     }
 
+    // 1. Live GPU Colab Roopa (0.9s health check, auto-skips if offline OR on CPU!)
     const candidates = [...new Set([DEFAULT_ROOPA_URL, (process.env.ROOPA_TTS_URL || "").trim()].filter(Boolean))];
     for (const url of candidates) {
       const roopaResult = await tryRoopaColabTts(cleanText, url);
@@ -153,12 +155,14 @@ export default async function handler(req, res) {
       }
     }
 
+    // 2. Always-on Fast Natural Voice: Parallel Gemini Aoede TTS (works 24x7 even when Colab is OFF!)
     const keys = getGeminiKeys();
     const geminiResult = await tryGeminiTtsFast(cleanText, voice, keys);
     if (geminiResult) {
       return res.status(200).json(geminiResult);
     }
 
+    // 3. Last-resort never-silent backup
     const freeBackup = await tryFreeHindiFallback(cleanText);
     if (freeBackup) {
       return res.status(200).json(freeBackup);
