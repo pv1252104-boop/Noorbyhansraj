@@ -1,5 +1,9 @@
 {
-  "name": "noor-vercel-app",
+  "name": "noor-by-hansraj",
   "version": "2.0.0",
-  "type": "module"
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "msedge-tts": "^2.1.1"
+  }
 }
