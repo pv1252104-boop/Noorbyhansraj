@@ -205,15 +205,18 @@ export default async function handler(req, res) {
     const k = (offset) => keys[(startIdx + offset) % keys.length];
 
     let lastErr = { ok: false, status: 503, error: "Gemini API error" };
+        let lastErr = { ok: false, status: 503, error: "Gemini API error" };
+    let sawBlocked = false;
     try {
       const winner = await Promise.any(
         [
           [k(0), "gemini-3.5-flash-lite"],
-          [k(1), "gemini-3.5-flash"],
-          [k(2), "gemini-3.6-flash"],
+          [k(1), "gemini-3.5-flash-lite"],
+          [k(2), "gemini-3.5-flash"],
         ].map(async ([apiKey, model]) => {
-          const r = await callGeminiModel(apiKey, model, extraPrompt, contents, 4500);
+          const r = await callGeminiModel(apiKey, model, extraPrompt, contents, 6500);
           if (r.ok) return r;
+          if (isBlockedErr(r)) sawBlocked = true;
           lastErr = r;
           throw new Error(r.error || "FAIL");
         })
@@ -225,7 +228,8 @@ export default async function handler(req, res) {
       // all 3 parallel attempts failed
     }
 
-    const blocked = isBlockedErr(lastErr);
+    const blocked = sawBlocked || isBlockedErr(lastErr);
+= isBlockedErr(lastErr);
 
     if (blocked && cleanHistory.length > 0) {
       const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn], 3000);
