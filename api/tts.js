@@ -22,6 +22,10 @@ function getGeminiKeys() {
   ];
 }
 
+function buildTtsPrompt(text) {
+  return `Read aloud the following Hindi transcript verbatim in a warm, confident, natural young Indian female voice. Do not add any extra words or reply in text:\n${text}`;
+}
+
 async function callSingleGeminiTts(apiKey, model, text, voice) {
   const gRes = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -29,7 +33,7 @@ async function callSingleGeminiTts(apiKey, model, text, voice) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        contents: [{ parts: [{ text }] }],
+        contents: [{ parts: [{ text: buildTtsPrompt(text) }] }],
         generationConfig: {
           responseModalities: ["AUDIO"],
           speechConfig: {
@@ -37,7 +41,7 @@ async function callSingleGeminiTts(apiKey, model, text, voice) {
           },
         },
       }),
-      signal: AbortSignal.timeout(9000),
+      signal: AbortSignal.timeout(7000),
     }
   );
   const data = await gRes.json();
