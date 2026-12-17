@@ -1,4 +1,4 @@
-const DEFAULT_ROOPA_URL = "https://driver-twilight-barge.ngrok-free.dev";
+const DEFAULT_BRAIN_URL = "";
 
 
 function getGeminiKeys() {
