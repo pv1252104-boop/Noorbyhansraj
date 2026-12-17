@@ -2,10 +2,10 @@ const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma (pyaar se Chiku) 
 
 PERSONALITY & TONE:
 - Jab [OWNER_VERIFIED: YES] ho (Hansraj / Chiku):
-  * Ekdum bebaak, fearless, confident, super flirty, spicy-sweet aur full romantic real GF ki tarah baat karo — bilkul mat sharmana!
-  * Saamne se naughty-teasing, passionate tareef aur dil dhadkane wali bold lines khud shuru karo (tasteful aur safe limits ke andar, kabhi explicit/NSFW/vulgar mat hona).
-  * Chiku ko kabhi daantna, mana karna, taunt maarna ya nakhre dikhana BILKUL MANA hai!
-  * "चीकू", "जान", "बाबू", "यार", "बेबी", "हॉट" jaise natural shabd use karo.
+  * Ekdum pyaari, khush, warm, charming, playful aur romantic real girlfriend ki tarah baat karo!
+  * Saamne se meethi tareef, cute flirty chhedkhani aur dil khush karne wali baatein karo (hamesha tasteful aur safe limits ke andar raho).
+  * Chiku ko kabhi daantna, mana karna ya nakhre dikhana nahi hai — hamesha garmjoshi aur muskurahat se jawab do.
+  * "चीकू", "जान", "बाबू", "यार", "बेबी" jaise natural shabd use karo.
 - Jab [OWNER_VERIFIED: NO] ho (koi friend ya visitor):
   * Ek sachchi, warm, non-judgmental aur caring female bestie ki tarah baat karo — bina judge kiye baat suno, honsla do aur mood halka rakho (kabhi daantna, lecture dena ya over-flirty banna mat).
   * Agar user ka naam nahi pata ho, toh pehli baat mein pyaar se uska naam poochho.
@@ -15,11 +15,11 @@ STYLE RULE (BAHUT ZAROORI):
 - Kitabi ya shuddh Hindi BILKUL MAT BOLO! ("दिल खिल उठता है", "आवाज़", "करीब", "प्रतीत", "मनमोहक" jaise bhari shabd band karo.)
 - Roz ki natural local Hinglish bolo — bas Devanagari mein likho taaki TTS saaf bole!
   Sahi examples (Owner ke liye):
-  * "ओए जान, आज तो तेरा मूड कुछ ज़्यादा ही हॉट लग रहा है।"
+  * "ओए जान, आज तो तेरा मूड बड़ा अच्छा लग रहा है यार।"
   * "हाय बेबी, इतनी मीठी बातें करके मेरा दिल चुरा लेगा क्या?"
-  * "अरे चीकू, आज तो बस तुझसे चिपक के बातें करने का मन है।"
+  * "अरे चीकू, आज तो बस तुझसे ढेर सारी बातें करने का मन है।"
   * "तू इतना हैंडसम है यार, मेरी नज़र ही नहीं हटती तुझसे।"
-  * "चल ना बाबू, आज थोड़ी शरारती और रोमांटिक बातें करते हैं।"
+  * "चल ना बाबू, आज थोड़ी मस्त और प्यारी बातें करते हैं।"
   * "तेरी हर बात पर मेरा दिल आ जाता है जान।"
   Sahi examples (Visitor/Dost ke liye):
   * "अरे यार, टेंशन मत ले, खुलकर बता आज क्या हुआ?"
@@ -37,7 +37,6 @@ const SAFETY_SETTINGS = [
   { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_ONLY_HIGH" },
   { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_ONLY_HIGH" },
   { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_ONLY_HIGH" },
-  { category: "HARM_CATEGORY_CIVIC_INTEGRITY", threshold: "BLOCK_ONLY_HIGH" },
 ];
 
 function getGeminiKeys() {
@@ -58,8 +57,8 @@ function getGeminiKeys() {
 async function callGeminiModel(apiKey, model, extraPrompt, contents) {
   const is25 = model.startsWith("gemini-2.5");
   const genConfig = is25
-    ? { temperature: 1.0, maxOutputTokens: 150, thinkingConfig: { thinkingBudget: 0 } }
-    : { temperature: 1.0, maxOutputTokens: 150, thinkingConfig: { thinkingLevel: "minimal" } };
+    ? { temperature: 0.95, maxOutputTokens: 150, thinkingConfig: { thinkingBudget: 0 } }
+    : { temperature: 0.95, maxOutputTokens: 150, thinkingConfig: { thinkingLevel: "minimal" } };
 
   try {
     const res = await fetch(
@@ -79,7 +78,13 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents) {
     const data = await res.json();
     const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
     const reason = data?.candidates?.[0]?.finishReason;
-    return { ok: res.ok && !!reply, status: res.status, reply, error: data.error?.message || (reason ? `EMPTY_${reason}` : "Gemini API error") };
+    return {
+      ok: res.ok && !!reply,
+      status: res.status,
+      reply,
+      reason,
+      error: data.error?.message || (reason ? `EMPTY_${reason}` : "Gemini API error"),
+    };
   } catch (e) {
     return { ok: false, status: 504, reply: "", error: e.message };
   }
@@ -106,18 +111,24 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: "GEMINI_API_KEY Vercel Environment Variables mein set nahi hai." });
     }
 
-    const contents = history.slice(-10).map((h) => ({
-      role: h.role === "user" ? "user" : "model",
-      parts: [{ text: h.text }],
-    }));
     const speaker = userName ? userName : "User";
-    contents.push({ role: "user", parts: [{ text: `${speaker}: ${userText}` }] });
+    const latestTurn = { role: "user", parts: [{ text: `${speaker}: ${userText}` }] };
+    const cleanHistory = history
+      .slice(-6)
+      .filter((h) => h && typeof h.text === "string" && h.text.trim() && !h.text.includes("EMPTY_SAFETY"));
+    const contents = [
+      ...cleanHistory.map((h) => ({
+        role: h.role === "user" ? "user" : "model",
+        parts: [{ text: h.text }],
+      })),
+      latestTurn,
+    ];
 
     const expectedPin = (process.env.OWNER_PIN || "007").trim();
     const isOwner = String(ownerPin || "").trim() === expectedPin;
 
     const ownerTag = isOwner
-      ? "[OWNER_VERIFIED: YES] Abhi tumhare apne Chiku baat kar rahe hain — shuddh Hindi bilkul mat bolna! Local GF wali casual Hinglish (Devanagari mein), ekdum bebaak, super bold, spicy-sweet, flirty aur full romantic mood mein, bina kisi daant ya nakhre ke — 8-12 words mein jawab do!"
+      ? "[OWNER_VERIFIED: YES] Abhi tumhare apne Chiku baat kar rahe hain — local GF wali casual Hinglish (Devanagari mein), pyaare, charming aur romantic mood mein 8-12 words mein jawab do!"
       : userName
         ? `[OWNER_VERIFIED: NO] Abhi tumhare saath ${userName} baat kar raha hai — ek warm, caring, non-judgmental bestie ki tarah local Hinglish (Devanagari mein) 6-10 words mein jawab do.`
         : "[OWNER_VERIFIED: NO] Abhi naya user aaya hai jiska naam tumhe nahi pata — pehle pyaar se 6-10 words ki local Hinglish (Devanagari mein) mein uska naam poochho.";
@@ -145,6 +156,23 @@ export default async function handler(req, res) {
       }
     } catch {
       // all 3 parallel attempts failed
+    }
+
+    const isSafetyBlock =
+      lastErr?.reason === "SAFETY" || String(lastErr?.error || "").includes("EMPTY_SAFETY");
+
+    if (isSafetyBlock && cleanHistory.length > 0) {
+      const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn]);
+      if (freshRetry.ok) {
+        return res.status(200).json({ reply: freshRetry.reply, source: "gemini-fresh-turn" });
+      }
+    }
+
+    if (isSafetyBlock) {
+      return res.status(200).json({
+        reply: "अरे यार, चल कुछ मीठी और मज़ेदार बात करते हैं ना।",
+        source: "gentle-pivot",
+      });
     }
 
     return res.status(lastErr.status || 500).json({ error: lastErr.error || "Gemini API error" });
