@@ -162,7 +162,9 @@ export default async function handler(req, res) {
   }
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
-    const { history = [], userText = "", userName = "", ownerPin = "", mode = "" } = body;
+    const { history = [], userText = "", userName = "", ownerPin = "", mode = "", image = "", imageMimeType = "image/jpeg" } = body;
+   const latestTurn = { role: "user", parts: [{ text: `${speaker}: ${userText}` }] };
+   
 
     if (CRISIS_REGEX.test(String(userText || ""))) {
       return res.status(200).json({
