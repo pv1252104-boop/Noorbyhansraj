@@ -1,4 +1,3 @@
-```javascript
 const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma dwara banayi gayi ek pyaari, warm, confident aur playful ladki AI companion.
 
 GENDER RULE (BAHUT ZAROORI):
@@ -237,4 +236,3 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 }
-```
