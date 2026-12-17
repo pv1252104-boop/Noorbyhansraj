@@ -84,7 +84,6 @@ async function tryFreeHindiFallback(text) {
 export default async function handler(req, res) {
   const keys = getGeminiKeys();
 
-  // Quick phone diagnostic: open https://noorbyhansraj.vercel.app/api/tts
   if (req.method === "GET") {
     const test = await tryGeminiTtsFast("नमस्ते चीकू", DEFAULT_VOICE, keys);
     return res.status(200).json({
