@@ -42,17 +42,20 @@ async function callSingleGeminiTts(apiKey, text, voice) {
       source: `gemini-${voice.toLowerCase()}`,
     };
   }
-  throw new Error("GEMINI_TTS_FAIL");
+  const errMsg = data?.error?.message || `HTTP_${gRes.status}`;
+  throw new Error(`${gRes.status}:${errMsg}`);
 }
 
 async function tryGeminiTtsFast(text, voice, keys) {
-  if (!keys.length) return null;
+  if (!keys.length) return { ok: false, error: "NO_KEYS" };
   const start = Math.floor(Math.random() * keys.length);
   const picked = [keys[start % keys.length], keys[(start + 1) % keys.length]];
   try {
-    return await Promise.any([...new Set(picked)].map((k) => callSingleGeminiTts(k, text, voice)));
-  } catch {
-    return null;
+    const res = await Promise.any([...new Set(picked)].map((k) => callSingleGeminiTts(k, text, voice)));
+    return { ok: true, data: res };
+  } catch (e) {
+    const first = e?.errors?.[0]?.message || e?.message || "GEMINI_TTS_FAIL";
+    return { ok: false, error: first };
   }
 }
 
@@ -79,6 +82,20 @@ async function tryFreeHindiFallback(text) {
 }
 
 export default async function handler(req, res) {
+  const keys = getGeminiKeys();
+
+  // Quick phone diagnostic: open https://noorbyhansraj.vercel.app/api/tts
+  if (req.method === "GET") {
+    const test = await tryGeminiTtsFast("नमस्ते चीकू", DEFAULT_VOICE, keys);
+    return res.status(200).json({
+      voice: DEFAULT_VOICE,
+      keysCount: keys.length,
+      geminiOk: test.ok,
+      source: test.ok ? test.data.source : "FAILED",
+      error: test.ok ? null : test.error,
+    });
+  }
+
   if (req.method !== "POST") return res.status(405).send("Method Not Allowed");
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
@@ -86,16 +103,16 @@ export default async function handler(req, res) {
     const cleanText = String(text || "").trim();
     if (!cleanText) return res.status(400).json({ error: "Empty text" });
 
-    // Locked to bold Kore voice (24x7 fast, no Colab wait!)
-    const keys = getGeminiKeys();
-    const geminiResult = await tryGeminiTtsFast(cleanText, DEFAULT_VOICE, keys);
-    if (geminiResult) return res.status(200).json(geminiResult);
+    const geminiAttempt = await tryGeminiTtsFast(cleanText, DEFAULT_VOICE, keys);
+    if (geminiAttempt.ok) return res.status(200).json(geminiAttempt.data);
 
-    // Never-silent backup if Gemini keys temporarily hit quota
     const freeBackup = await tryFreeHindiFallback(cleanText);
-    if (freeBackup) return res.status(200).json(freeBackup);
+    if (freeBackup) {
+      res.setHeader("X-TTS-Fallback-Reason", String(geminiAttempt.error || "").slice(0, 120));
+      return res.status(200).json(freeBackup);
+    }
 
-    return res.status(503).json({ error: "All TTS providers unavailable" });
+    return res.status(503).json({ error: geminiAttempt.error || "All TTS providers unavailable" });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
