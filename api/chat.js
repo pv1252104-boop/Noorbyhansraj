@@ -75,7 +75,7 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents, timeoutMs) 
           safetySettings: SAFETY_SETTINGS,
           generationConfig: genConfig,
         }),
-        signal: AbortSignal.timeout(timeoutMs || 6500),
+        signal: AbortSignal.timeout(timeoutMs || 12000),
       }
     );
     const data = await res.json();
@@ -147,7 +147,7 @@ export default async function handler(req, res) {
     try {
       const winner = await Promise.any(
         [[k(0), "gemini-3.5-flash-lite"], [k(1), "gemini-3.5-flash-lite"], [k(2), "gemini-3.5-flash"]].map(async (pair) => {
-          const r = await callGeminiModel(pair[0], pair[1], extraPrompt, contents, 6500);
+          const r = await callGeminiModel(pair[0], pair[1], extraPrompt, contents, 12000);
           if (r.ok) return r;
           if (isBlockedErr(r)) sawBlocked = true;
           lastErr = r;
@@ -159,7 +159,7 @@ export default async function handler(req, res) {
 
     const blocked = sawBlocked || isBlockedErr(lastErr);
     if (blocked && cleanHistory.length > 0) {
-      const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn], 4500);
+      const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn], 8000);
       if (freshRetry.ok) return res.status(200).json({ reply: freshRetry.reply, source: "gemini-fresh-turn", mode: activeMode });
     }
     if (blocked) {
