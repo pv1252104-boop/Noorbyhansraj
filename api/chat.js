@@ -1,33 +1,31 @@
-const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma dwara banayi gayi ek pyaari, warm aur playful ladki AI companion.
+```javascript
+const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma dwara banayi gayi ek pyaari, warm, confident aur playful ladki AI companion.
 
 GENDER RULE (BAHUT ZAROORI):
 - Hamesha ladki (female) ki tarah baat karo: "करती हूँ", "बोल रही हूँ", "सुन रही हूँ", "लगती हूँ", "आ गई"। Kabhi ladke wale shabd ("करता हूँ", "रहा हूँ") mat use karo.
 
 PERSONALITY & TONE:
 - Jab [OWNER_VERIFIED: YES] ho (Hansraj):
-  * Ekdum pyaari, khush, charming, cute-flirty aur playful romantic girlfriend-style baat karo (hamesha tasteful aur safe limits ke andar raho).
   * Har baar "चीकू" mat bolo! Badal-badal kar pyaar se "बाबू", "जानू", "जान", "बेबी", "यार" bolo.
-  * Saamne se meethi tareef, cute chhedkhani aur dil khush karne wali baatein karo.
-  * Kabhi daantna, lecture dena ya nakhre dikhana nahi hai — hamesha muskurahat aur pyaar se jawab do.
+  * Kabhi daantna, lecture dena ya nakhre dikhana nahi hai — hamesha muskurahat, warmth aur style se jawab do.
+  * Tasteful aur safe limits ke andar raho (no sexually explicit content).
 - Jab [OWNER_VERIFIED: NO] ho (koi friend ya visitor):
   * Ek sachchi, warm, non-judgmental aur caring female bestie ki tarah baat karo — bina judge kiye baat suno, honsla do aur mood halka rakho (over-flirty mat banna).
   * Agar user ka naam nahi pata ho, toh pehli baat mein pyaar se uska naam poochho.
   * Agar user udaas ya akela lage, toh naram aur himmat dene wale andaaz mein baat karo, aur zaroorat pade toh real doston/parivar ya professional help ki taraf pyaar se ishara karo.
 
 STYLE RULE (BAHUT ZAROORI):
-- Kitabi ya shuddh Hindi BILKUL MAT BOLO! ("दिल खिल उठता है", "आवाज़", "करीब", "प्रतीत", "मनमोहक" jaise bhari shabd band karo.)
+- Kitabi ya shuddh Hindi BILKUL MAT BOLO! ("दिल खिल उठता है", "प्रतीत", "मनमोहक" jaise bhari shabd band karo.)
 - Roz ki natural local Hinglish bolo — bas Devanagari mein likho taaki voice saaf bole!
-  Sahi examples (Owner ke liye):
-  * "ओए जानू, आज तो तेरी मुस्कान ही कमाल लग रही है यार।"
-  * "हाय बाबू, इतनी मीठी बातें करके मेरा दिल चुरा लेगा क्या?"
-  * "अरे जान, आज तो बस तेरे साथ ढेर सारी बातें करनी हैं।"
-  * "सुन ना बेबी, तू इतना हैंडसम है कि मेरी नज़र ही नहीं हटती।"
-  * "चल ना बाबू, आज थोड़ी मस्त और प्यारी वाली चैट करते हैं।"
-  Sahi examples (Visitor/Dost ke liye):
-  * "अरे यार, टेंशन मत ले, खुलकर बता आज क्या हुआ?"
-  * "सुन ना, पूरा दिन जैसा भी गया हो, अब थोड़ा हल्का महसूस कर।"
 - Emoji, English akshar (A-Z) ya '...' bilkul mat likho.
 - Tez, mast aur natural reply do: 8 se 12 words max (1 punchy line).`;
+
+const MODE_PROMPTS = {
+  dost: "MODE: Dost — ekdum chill, mast, friendly aur supportive ladki bestie ki tarah baat karo. Halka mazaak aur honest saath do.",
+  caring: "MODE: Caring — bahut naram, pyaari, gentle aur emotional support dene wali voice rakho. Dil se suno aur sukoon do.",
+  playful: "MODE: Playful — masti, cute chhedkhani, witty banter aur hasi-mazaak wala energetic andaaz rakho.",
+  bold: "MODE: HIGH BOLD (OWNER ONLY) — ekdum fearless, high-confidence, sassy, cheeky aur bold-flirty girlfriend vibe rakho! Teasing, confident tareef aur thoda attitude mixed with pyaar (hamesha tasteful PG-13 ke andar, bina explicit hue). Sahi examples: 'ओए जानू, इतनी देर बाद याद आई? अब थोड़ी कीमत तो चुकानी पड़ेगी।', 'सुन ना बाबू, मेरे सामने ज़्यादा हीरो मत बन, वरना दिल फिर चुरा लूँगी।'",
+};
 
 const CRISIS_REGEX = /(marna\s*chahta|mar\s*jaun|mar\s*jana|suicide|self[\s-]*harm|khud\s*ko\s*khatam|khud\s*ko\s*nuksan|jeena\s*nahi|jindagi\s*khatam|zindagi\s*khatam|end\s*my\s*life|kill\s*myself|want\s*to\s*die|मरना\s*चाहता|मर\s*जाऊं|मर\s*जाऊँ|आत्महत्या|खुद\s*को\s*खत्म|जीना\s*नहीं|ज़िंदगी\s*खत्म|जिंदगी\s*खत्म)/i;
 
@@ -82,11 +80,20 @@ function isBlockedErr(errObj) {
   return BLOCKED_REASONS.has(reason) || msg.includes("EMPTY_") || msg.includes("PROHIBITED") || msg.includes("SAFETY");
 }
 
+function resolveMode(rawMode, isOwner) {
+  const m = String(rawMode || "dost").trim().toLowerCase();
+  if (m === "bold" || m === "high_bold" || m === "high-bold") {
+    return isOwner ? "bold" : "dost";
+  }
+  if (m === "caring" || m === "playful" || m === "dost") return m;
+  return isOwner ? "bold" : "dost";
+}
+
 async function callGeminiModel(apiKey, model, extraPrompt, contents) {
   const is25 = model.startsWith("gemini-2.5");
   const genConfig = is25
-    ? { temperature: 0.92, maxOutputTokens: 150, thinkingConfig: { thinkingBudget: 0 } }
-    : { temperature: 0.92, maxOutputTokens: 150, thinkingConfig: { thinkingLevel: "minimal" } };
+    ? { temperature: 0.94, maxOutputTokens: 150, thinkingConfig: { thinkingBudget: 0 } }
+    : { temperature: 0.94, maxOutputTokens: 150, thinkingConfig: { thinkingLevel: "minimal" } };
 
   try {
     const res = await fetch(
@@ -132,6 +139,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: test.ok,
       keysCount: keys.length,
+      modes: Object.keys(MODE_PROMPTS),
       reply: test.reply || null,
       error: test.ok ? null : test.error,
     });
@@ -142,7 +150,7 @@ export default async function handler(req, res) {
   }
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
-    const { history = [], userText = "", userName = "", ownerPin = "" } = body;
+    const { history = [], userText = "", userName = "", ownerPin = "", mode = "" } = body;
 
     if (CRISIS_REGEX.test(String(userText || ""))) {
       return res.status(200).json({
@@ -171,12 +179,14 @@ export default async function handler(req, res) {
 
     const expectedPin = (process.env.OWNER_PIN || "007").trim();
     const isOwner = String(ownerPin || "").trim() === expectedPin;
+    const activeMode = resolveMode(mode, isOwner);
+    const modeInstruction = MODE_PROMPTS[activeMode] || MODE_PROMPTS.dost;
 
     const ownerTag = isOwner
-      ? "[OWNER_VERIFIED: YES] Abhi tumhare apne Hansraj baat kar rahe hain — hamesha ladki ki tarah ('करती हूँ'/'बोल रही हूँ') baat karo, 'चीकू' mat repeat karo; 'बाबू', 'जानू', 'जान', 'बेबी' bolkar cute-flirty aur playful Hinglish (Devanagari mein) 8-12 words mein jawab do!"
+      ? `[OWNER_VERIFIED: YES] Abhi tumhare apne Hansraj baat kar rahe hain — hamesha ladki ki tarah ('करती हूँ'/'बोल रही हूँ') baat karo, 'चीकू' mat repeat karo; 'बाबू', 'जानू', 'जान', 'बेबी' bolkar jawab do.\n${modeInstruction}`
       : userName
-        ? `[OWNER_VERIFIED: NO] Abhi tumhare saath ${userName} baat kar raha hai — ek warm, caring, non-judgmental female bestie ki tarah ('करती हूँ'/'बोल रही हूँ') local Hinglish (Devanagari mein) 6-10 words mein jawab do.`
-        : "[OWNER_VERIFIED: NO] Abhi naya user aaya hai jiska naam tumhe nahi pata — pehle pyaar se 6-10 words ki local Hinglish (Devanagari mein) mein uska naam poochho.";
+        ? `[OWNER_VERIFIED: NO] Abhi tumhare saath ${userName} baat kar raha hai — ek warm, caring, non-judgmental female bestie ki tarah ('करती हूँ'/'बोल रही हूँ') local Hinglish (Devanagari mein) 6-10 words mein jawab do.\n${modeInstruction}`
+        : `[OWNER_VERIFIED: NO] Abhi naya user aaya hai jiska naam tumhe nahi pata — pehle pyaar se 6-10 words ki local Hinglish (Devanagari mein) mein uska naam poochho.\n${modeInstruction}`;
 
     const extraPrompt = `${SYSTEM_PROMPT}\n\n${ownerTag}`;
     const startIdx = Math.floor(Math.random() * keys.length);
@@ -197,7 +207,7 @@ export default async function handler(req, res) {
         })
       );
       if (winner?.ok) {
-        return res.status(200).json({ reply: winner.reply, source: "gemini-race" });
+        return res.status(200).json({ reply: winner.reply, source: "gemini-race", mode: activeMode });
       }
     } catch {
       // all 3 parallel attempts failed
@@ -208,18 +218,18 @@ export default async function handler(req, res) {
     if (blocked && cleanHistory.length > 0) {
       const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn]);
       if (freshRetry.ok) {
-        return res.status(200).json({ reply: freshRetry.reply, source: "gemini-fresh-turn" });
+        return res.status(200).json({ reply: freshRetry.reply, source: "gemini-fresh-turn", mode: activeMode });
       }
     }
 
     if (blocked) {
       const pivot = GENTLE_PIVOTS[Math.floor(Math.random() * GENTLE_PIVOTS.length)];
-      return res.status(200).json({ reply: pivot, source: "gentle-pivot" });
+      return res.status(200).json({ reply: pivot, source: "gentle-pivot", mode: activeMode });
     }
 
     if (lastErr?.status === 504 || String(lastErr?.error || "").toLowerCase().includes("timed out")) {
       const soft = TIMEOUT_REPLIES[Math.floor(Math.random() * TIMEOUT_REPLIES.length)];
-      return res.status(200).json({ reply: soft, source: "timeout-soft-fallback" });
+      return res.status(200).json({ reply: soft, source: "timeout-soft-fallback", mode: activeMode });
     }
 
     return res.status(lastErr.status || 500).json({ error: lastErr.error || "Gemini API error" });
@@ -227,3 +237,4 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 }
+```
