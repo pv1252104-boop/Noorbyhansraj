@@ -46,14 +46,14 @@ const BLOCKED_REASONS = new Set([
 ]);
 
 const GENTLE_PIVOTS = [
-  "अरे जानू, चल कुछ मीठी और मज़ेदार बात करते हैं ना।",
-  "सुन ना बाबू, आज का दिन कैसा गया तेरा? खुलकर बता।",
-  "अरे छोड़ ना ये बात जान, कुछ हल्का और अच्छा सुनते हैं।",
+  "अरे जानू, ऐसे शरारती मूड में है क्या? चल कुछ मीठी बात करते हैं।",
+  "हाय बाबू, तेरी इन बातों से मुझे शर्म आ गई — चल थोड़ा प्यार से बता आज का दिन कैसा गया।",
+  "ओए जान, इतनी मस्ती मत कर वरना मेरा दिल पिघल जाएगा यार।",
 ];
 
 const TIMEOUT_REPLIES = [
-  "अरे बाबू, नेट थोड़ा धीरे चल रहा है — ज़रा फिर से बोल ना।",
-  "सुन ना जान, आवाज़ थोड़ी अटक गई — एक बार और बोल दे।",
+  "अरे बाबू, थोड़ा रुक के फिर से बोल ना — मैं यहीं सुन रही हूँ।",
+  "सुन ना जान, आवाज़ हल्की सी अटक गई — एक बार और बोल दे।",
 ];
 
 const SAFETY_SETTINGS = [
@@ -75,7 +75,14 @@ function getGeminiKeys() {
   ]
     .filter(Boolean)
     .join(",");
-  return [...new Set(raw.split(/[\s,;]+/).map((k) => k.trim()).filter(Boolean))];
+  return [
+    ...new Set(
+      raw
+        .split(/[\s,;，、|]+/)
+        .map((k) => k.replace(/^["'`]+|["'`]+$/g, "").trim())
+        .filter((k) => k.length > 10)
+    ),
+  ];
 }
 
 function isBlockedErr(errObj) {
@@ -93,11 +100,11 @@ function resolveMode(rawMode, isOwner) {
   return isOwner ? "bold" : "dost";
 }
 
-async function callGeminiModel(apiKey, model, extraPrompt, contents) {
+async function callGeminiModel(apiKey, model, extraPrompt, contents, timeoutMs = 4500) {
   const is25 = model.startsWith("gemini-2.5");
   const genConfig = is25
-    ? { temperature: 0.92, maxOutputTokens: 150, thinkingConfig: { thinkingBudget: 0 } }
-    : { temperature: 0.92, maxOutputTokens: 150, thinkingConfig: { thinkingLevel: "minimal" } };
+    ? { temperature: 0.92, maxOutputTokens: 140, thinkingConfig: { thinkingBudget: 0 } }
+    : { temperature: 0.92, maxOutputTokens: 140, thinkingConfig: { thinkingLevel: "minimal" } };
 
   try {
     const res = await fetch(
@@ -111,7 +118,7 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents) {
           safetySettings: SAFETY_SETTINGS,
           generationConfig: genConfig,
         }),
-        signal: AbortSignal.timeout(8500),
+        signal: AbortSignal.timeout(timeoutMs),
       }
     );
     const data = await res.json();
@@ -138,7 +145,8 @@ export default async function handler(req, res) {
       keys[0],
       "gemini-3.5-flash-lite",
       "Reply in 2 Hindi words.",
-      [{ role: "user", parts: [{ text: "hello" }] }]
+      [{ role: "user", parts: [{ text: "hello" }] }],
+      5000
     );
     return res.status(200).json({
       ok: test.ok,
@@ -204,7 +212,7 @@ export default async function handler(req, res) {
           [k(1), "gemini-3.5-flash"],
           [k(2), "gemini-3.6-flash"],
         ].map(async ([apiKey, model]) => {
-          const r = await callGeminiModel(apiKey, model, extraPrompt, contents);
+          const r = await callGeminiModel(apiKey, model, extraPrompt, contents, 4500);
           if (r.ok) return r;
           lastErr = r;
           throw new Error(r.error || "FAIL");
@@ -220,7 +228,7 @@ export default async function handler(req, res) {
     const blocked = isBlockedErr(lastErr);
 
     if (blocked && cleanHistory.length > 0) {
-      const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn]);
+      const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn], 3000);
       if (freshRetry.ok) {
         return res.status(200).json({ reply: freshRetry.reply, source: "gemini-fresh-turn", mode: activeMode });
       }
@@ -231,12 +239,8 @@ export default async function handler(req, res) {
       return res.status(200).json({ reply: pivot, source: "gentle-pivot", mode: activeMode });
     }
 
-    if (lastErr?.status === 504 || String(lastErr?.error || "").toLowerCase().includes("timed out")) {
-      const soft = TIMEOUT_REPLIES[Math.floor(Math.random() * TIMEOUT_REPLIES.length)];
-      return res.status(200).json({ reply: soft, source: "timeout-soft-fallback", mode: activeMode });
-    }
-
-    return res.status(lastErr.status || 500).json({ error: lastErr.error || "Gemini API error" });
+    const soft = TIMEOUT_REPLIES[Math.floor(Math.random() * TIMEOUT_REPLIES.length)];
+    return res.status(200).json({ reply: soft, source: "timeout-soft-fallback", mode: activeMode });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
