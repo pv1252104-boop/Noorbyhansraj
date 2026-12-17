@@ -1,3 +1,5 @@
+const DEFAULT_VOICE = "Kore";
+
 function getGeminiKeys() {
   const raw = [
     process.env.GEMINI_API_KEY,
@@ -37,7 +39,7 @@ async function callSingleGeminiTts(apiKey, text, voice) {
     return {
       audio: inline.data,
       mimeType: inline.mimeType || "audio/L16;rate=24000",
-      source: "gemini-aoede",
+      source: `gemini-${voice.toLowerCase()}`,
     };
   }
   throw new Error("GEMINI_TTS_FAIL");
@@ -80,14 +82,16 @@ export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).send("Method Not Allowed");
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
-    const { text = "", voice = "Aoede" } = body;
+    const { text = "" } = body;
     const cleanText = String(text || "").trim();
     if (!cleanText) return res.status(400).json({ error: "Empty text" });
 
+    // Locked to bold Kore voice (24x7 fast, no Colab wait!)
     const keys = getGeminiKeys();
-    const geminiResult = await tryGeminiTtsFast(cleanText, voice, keys);
+    const geminiResult = await tryGeminiTtsFast(cleanText, DEFAULT_VOICE, keys);
     if (geminiResult) return res.status(200).json(geminiResult);
 
+    // Never-silent backup if Gemini keys temporarily hit quota
     const freeBackup = await tryFreeHindiFallback(cleanText);
     if (freeBackup) return res.status(200).json(freeBackup);
 
