@@ -25,15 +25,18 @@ async function isRoopaAlive(baseUrl) {
         "ngrok-skip-browser-warning": "true",
         "Bypass-Tunnel-Reminder": "true",
       },
-      signal: AbortSignal.timeout(1500),
+      signal: AbortSignal.timeout(900),
     });
-    return res.ok;
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => ({}));
+    if (data && data.gpu === "cpu") return false;
+    return true;
   } catch {
     return false;
   }
 }
 
-async function tryRoopaKaggleTts(text, baseUrl) {
+async function tryRoopaColabTts(text, baseUrl) {
   const clean = String(baseUrl || "").replace(/\/+$/, "");
   if (!clean.startsWith("http")) return null;
   const alive = await isRoopaAlive(clean);
@@ -52,7 +55,7 @@ async function tryRoopaKaggleTts(text, baseUrl) {
         cfg_weight: 0.55,
         exaggeration: 0.28,
       }),
-      signal: AbortSignal.timeout(8500),
+      signal: AbortSignal.timeout(6500),
     });
     if (!res.ok) return null;
     const arrBuf = await res.arrayBuffer();
@@ -67,40 +70,45 @@ async function tryRoopaKaggleTts(text, baseUrl) {
   }
 }
 
-async function tryGeminiTts(text, voice, keys) {
-  for (const apiKey of keys.slice(0, 3)) {
-    try {
-      const gRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text }] }],
-            generationConfig: {
-              responseModalities: ["AUDIO"],
-              speechConfig: {
-                voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
-              },
-            },
-          }),
-          signal: AbortSignal.timeout(4000),
-        }
-      );
-      const data = await gRes.json();
-      const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-      if (gRes.ok && inline?.data) {
-        return {
-          audio: inline.data,
-          mimeType: inline.mimeType || "audio/L16;rate=24000",
-          source: "gemini-2.5-flash-preview-tts",
-        };
-      }
-    } catch {
-      // try next key
+async function callSingleGeminiTts(apiKey, text, voice) {
+  const gRes = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text }] }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(4000),
     }
+  );
+  const data = await gRes.json();
+  const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+  if (gRes.ok && inline?.data) {
+    return {
+      audio: inline.data,
+      mimeType: inline.mimeType || "audio/L16;rate=24000",
+      source: "gemini-aoede",
+    };
   }
-  return null;
+  throw new Error("GEMINI_TTS_FAIL");
+}
+
+async function tryGeminiTtsFast(text, voice, keys) {
+  if (!keys.length) return null;
+  const start = Math.floor(Math.random() * keys.length);
+  const picked = [keys[start % keys.length], keys[(start + 1) % keys.length]];
+  try {
+    return await Promise.any([...new Set(picked)].map((k) => callSingleGeminiTts(k, text, voice)));
+  } catch {
+    return null;
+  }
 }
 
 async function tryFreeHindiFallback(text) {
@@ -110,7 +118,7 @@ async function tryFreeHindiFallback(text) {
     const url = `https://translate.google.com/translate_tts?ie=UTF-8&tl=hi&client=tw-ob&q=${encodeURIComponent(clean)}`;
     const res = await fetch(url, {
       headers: { "User-Agent": "Mozilla/5.0" },
-      signal: AbortSignal.timeout(3000),
+      signal: AbortSignal.timeout(2500),
     });
     if (!res.ok) return null;
     const arrBuf = await res.arrayBuffer();
@@ -139,14 +147,14 @@ export default async function handler(req, res) {
 
     const candidates = [...new Set([DEFAULT_ROOPA_URL, (process.env.ROOPA_TTS_URL || "").trim()].filter(Boolean))];
     for (const url of candidates) {
-      const roopaResult = await tryRoopaKaggleTts(cleanText, url);
+      const roopaResult = await tryRoopaColabTts(cleanText, url);
       if (roopaResult) {
         return res.status(200).json(roopaResult);
       }
     }
 
     const keys = getGeminiKeys();
-    const geminiResult = await tryGeminiTts(cleanText, voice, keys);
+    const geminiResult = await tryGeminiTtsFast(cleanText, voice, keys);
     if (geminiResult) {
       return res.status(200).json(geminiResult);
     }
