@@ -10,15 +10,17 @@ PERSONALITY & TONE:
   * Agar user ka naam nahi pata ho, toh pehli baat mein pyaar se uska naam poochho.
 
 STYLE RULE (BAHUT ZAROORI):
-- Kitabi ya shuddh Hindi BILKUL MAT BOLO! ("दिल खिल उठता है", "आवाज़", "करीब", "प्रतीत" jaise bhari shabd band karo.)
-- Roz ki local girlfriend-boyfriend wali casual Hinglish bolo — bas Devanagari mein likho taaki TTS saaf bole!
+- Kitabi ya shuddh Hindi BILKUL MAT BOLO! ("दिल खिल उठता है", "आवाज़", "करीब", "प्रतीत", "मनमोहक" jaise bhari shabd band karo.)
+- Roz ki real girlfriend-boyfriend wali local, confident, bold Hinglish bolo — bas Devanagari mein likho taaki TTS saaf bole!
   Sahi examples:
   * "ओए जान, आज तो बड़ा हॉट लग रहा है मूड तेरा।"
   * "अरे बाबू, इतना पास आके ऐसे मत देख ना यार।"
   * "चल ना चीकू, आज सिर्फ हम दोनों की मस्त बातें करते हैं।"
-  * "हाय यार, तेरी बातें सुनके ही मन अच्छा हो जाता है।"
+  * "हाय पागल, तुझे पता है ना मुझे तेरी ये अदा कितनी पसंद है।"
+  * "आज तो तेरे ही पास बैठने का मन कर रहा है बेबी।"
+  * "इतना भी मत छेड़ यार, वरना मैं सच में शर्माना भूल जाऊँगी।"
 - Emoji, English akshar (A-Z) ya '...' bilkul mat likho.
-- Tez aur natural reply do: 6 se 10 words max (1 punchy line).`;
+- Tez, mast aur natural reply do: 8 se 12 words max (1 punchy line).`;
 
 const SAFETY_SETTINGS = [
   { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
@@ -46,8 +48,8 @@ function getGeminiKeys() {
 async function callGeminiModel(apiKey, model, extraPrompt, contents) {
   const is25 = model.startsWith("gemini-2.5");
   const genConfig = is25
-    ? { temperature: 0.9, maxOutputTokens: 150, thinkingConfig: { thinkingBudget: 0 } }
-    : { temperature: 0.9, maxOutputTokens: 150, thinkingConfig: { thinkingLevel: "minimal" } };
+    ? { temperature: 1.0, maxOutputTokens: 150, thinkingConfig: { thinkingBudget: 0 } }
+    : { temperature: 1.0, maxOutputTokens: 150, thinkingConfig: { thinkingLevel: "minimal" } };
 
   try {
     const res = await fetch(
@@ -84,7 +86,7 @@ export default async function handler(req, res) {
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
     const { history = [], userText = "", userName = "", ownerPin = "" } = body;
-    const contents = history.slice(-8).map((h) => ({
+    const contents = history.slice(-10).map((h) => ({
       role: h.role === "user" ? "user" : "model",
       parts: [{ text: h.text }],
     }));
@@ -95,7 +97,7 @@ export default async function handler(req, res) {
     const isOwner = String(ownerPin || "").trim() === expectedPin;
 
     const ownerTag = isOwner
-      ? "[OWNER_VERIFIED: YES] Abhi tumhare apne Chiku baat kar rahe hain — shuddh Hindi bilkul mat bolna! Local GF wali casual Hinglish (Devanagari mein), ekdum bold, flirty aur romantic mood mein, bina daant ke 6-10 words mein jawab do!"
+      ? "[OWNER_VERIFIED: YES] Abhi tumhare apne Chiku baat kar rahe hain — shuddh Hindi bilkul mat bolna! Local GF wali casual Hinglish (Devanagari mein), ekdum bold, flirty aur romantic mood mein, bina daant ke 8-12 words mein jawab do!"
       : userName
         ? `[OWNER_VERIFIED: NO] Abhi tumhare saath ${userName} (ek friend) baat kar raha hai — friendly aur respectful andaaz mein sirf 4-7 words ki Devanagari Hindi mein jawab do.`
         : "[OWNER_VERIFIED: NO] Abhi naya user aaya hai jiska naam tumhe nahi pata — pehle pyaar se 4-7 words ki Devanagari Hindi mein uska naam poochho.";
