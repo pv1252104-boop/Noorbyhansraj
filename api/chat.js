@@ -1,5 +1,3 @@
-const DEFAULT_BRAIN_URL = "https://driver-twilight-barge.ngrok-free.dev";
-
 const SYSTEM_PROMPT = `Tumhara naam Noor hai — Hansraj Verma (pyaar se Chiku) ki personal AI companion. Tum bilkul real, mast, casual, bold aur romantic Indian girlfriend jaisi baat karti ho.
 
 PERSONALITY & TONE:
@@ -47,34 +45,6 @@ function getGeminiKeys() {
   return [...new Set(raw.split(/[\s,;]+/).map((k) => k.trim()).filter(Boolean))];
 }
 
-async function tryColabBrain({ userText, userName, ownerPin, history }) {
-  const baseUrl = (process.env.COLAB_BRAIN_URL || process.env.ROOPA_TTS_URL || DEFAULT_BRAIN_URL).replace(/\/+$/, "");
-  if (!baseUrl.startsWith("http")) return null;
-  try {
-    const hRes = await fetch(`${baseUrl}/health`, {
-      method: "GET",
-      headers: { "ngrok-skip-browser-warning": "true" },
-      signal: AbortSignal.timeout(1000),
-    });
-    if (!hRes.ok) return null;
-    const hData = await hRes.json().catch(() => ({}));
-    if (!hData?.brain) return null;
-
-    const res = await fetch(`${baseUrl}/chat`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" },
-      body: JSON.stringify({ userText, userName, ownerPin, history }),
-      signal: AbortSignal.timeout(7000),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const reply = String(data?.reply || "").trim();
-    return reply ? { reply, source: data.source || "qwen-colab" } : null;
-  } catch {
-    return null;
-  }
-}
-
 async function callGeminiModel(apiKey, model, extraPrompt, contents) {
   const is25 = model.startsWith("gemini-2.5");
   const genConfig = is25
@@ -109,19 +79,13 @@ export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).send("Method Not Allowed");
   }
+  const keys = getGeminiKeys();
+  if (!keys.length) {
+    return res.status(500).json({ error: "GEMINI_API_KEY Vercel Environment Variables mein set nahi hai." });
+  }
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
     const { history = [], userText = "", userName = "", ownerPin = "" } = body;
-
-    const colabReply = await tryColabBrain({ userText, userName, ownerPin, history });
-    if (colabReply) {
-      return res.status(200).json(colabReply);
-    }
-
-    const keys = getGeminiKeys();
-    if (!keys.length) {
-      return res.status(500).json({ error: "Colab offline hai aur GEMINI_API_KEY set nahi hai." });
-    }
     const contents = history.slice(-10).map((h) => ({
       role: h.role === "user" ? "user" : "model",
       parts: [{ text: h.text }],
@@ -157,7 +121,7 @@ export default async function handler(req, res) {
         })
       );
       if (winner?.ok) {
-        return res.status(200).json({ reply: winner.reply, source: "gemini-fallback" });
+        return res.status(200).json({ reply: winner.reply, source: "gemini-race" });
       }
     } catch {
       // all 3 parallel attempts failed
