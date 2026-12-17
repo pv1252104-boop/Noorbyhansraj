@@ -41,7 +41,7 @@ async function callSingleGeminiTts(apiKey, model, text, voice) {
           },
         },
       }),
-      signal: AbortSignal.timeout(7000),
+      signal: AbortSignal.timeout(15000),
     }
   );
   const data = await gRes.json();
