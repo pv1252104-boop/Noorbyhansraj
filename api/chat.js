@@ -98,7 +98,8 @@ export default async function handler(req, res) {
 
   if (req.method === "GET") {
     if (!keys.length) return res.status(200).json({ ok: false, keysCount: 0, error: "NO_KEYS" });
-    const test = await callGeminiModel(keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 5000);
+    let test = await callGeminiModel(keys[0], "gemini-2.5-flash", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 6000);
+    if (!test.ok) test = await callGeminiModel(keys[0], "gemini-2.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 6000);
     return res.status(200).json({ ok: test.ok, keysCount: keys.length, modes: Object.keys(MODE_PROMPTS), reply: test.reply || null, error: test.ok ? null : test.error });
   }
 
@@ -146,7 +147,7 @@ export default async function handler(req, res) {
 
     try {
       const winner = await Promise.any(
-        [[k(0), "gemini-3.5-flash-lite"], [k(1), "gemini-3.5-flash-lite"], [k(2), "gemini-3.5-flash"]].map(async (pair) => {
+        [[k(0), "gemini-2.5-flash"], [k(1), "gemini-2.5-flash-lite"], [k(2), "gemini-3.5-flash-lite"]].map(async (pair) => {
           const r = await callGeminiModel(pair[0], pair[1], extraPrompt, contents, 12000);
           if (r.ok) return r;
           if (isBlockedErr(r)) sawBlocked = true;
@@ -159,7 +160,7 @@ export default async function handler(req, res) {
 
     const blocked = sawBlocked || isBlockedErr(lastErr);
     if (blocked && cleanHistory.length > 0) {
-      const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn], 8000);
+      const freshRetry = await callGeminiModel(k(0), "gemini-2.5-flash", extraPrompt, [latestTurn], 8000);
       if (freshRetry.ok) return res.status(200).json({ reply: freshRetry.reply, source: "gemini-fresh-turn", mode: activeMode });
     }
     if (blocked) {
