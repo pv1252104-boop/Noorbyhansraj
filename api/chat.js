@@ -145,18 +145,19 @@ export default async function handler(req, res) {
     let lastErr = { ok: false, status: 503, error: "Gemini API error" };
     let sawBlocked = false;
 
-    try {
-      const winner = await Promise.any(
-        [[k(0), "gemini-3.5-flash-lite"], [k(1), "gemini-3.5-flash-lite"], [k(2), "gemini-3.5-flash"]].map(async (pair) => {
-          const r = await callGeminiModel(pair[0], pair[1], extraPrompt, contents, 12000);
-          if (r.ok) return r;
-          if (isBlockedErr(r)) sawBlocked = true;
-          lastErr = r;
-          throw new Error(r.error || "FAIL");
-        })
-      );
-      if (winner && winner.ok) return res.status(200).json({ reply: winner.reply, source: "gemini-race", mode: activeMode });
-    } catch (e) {}
+    const attempts = [
+      [k(0), "gemini-3.5-flash-lite"],
+      [k(1), "gemini-3.5-flash-lite"],
+      [k(2), "gemini-3.5-flash-lite"],
+      [k(0), "gemini-3.5-flash"],
+      [k(1), "gemini-3.5-flash"],
+    ];
+    for (const [apiKey, model] of attempts) {
+      const r = await callGeminiModel(apiKey, model, extraPrompt, contents, 10000);
+      if (r.ok) return res.status(200).json({ reply: r.reply, source: model, mode: activeMode });
+      if (isBlockedErr(r)) { sawBlocked = true; break; }
+      lastErr = r;
+    }
 
     const blocked = sawBlocked || isBlockedErr(lastErr);
     if (blocked && cleanHistory.length > 0) {
@@ -165,11 +166,6 @@ export default async function handler(req, res) {
     }
     if (blocked) {
       return res.status(200).json({ reply: GENTLE_PIVOTS[Math.floor(Math.random() * GENTLE_PIVOTS.length)], source: "gentle-pivot", mode: activeMode });
-    }
-    if (!blocked) {
-      const retry2 = await callGeminiModel(k(1), "gemini-3.5-flash", extraPrompt, [latestTurn], 9000);
-      if (retry2.ok) return res.status(200).json({ reply: retry2.reply, source: "gemini-retry-35", mode: activeMode });
-      lastErr = retry2;
     }
     return res.status(200).json({ reply: TIMEOUT_REPLIES[Math.floor(Math.random() * TIMEOUT_REPLIES.length)], source: "timeout-soft-fallback", mode: activeMode, debug: lastErr.error || null });
   } catch (err) {
