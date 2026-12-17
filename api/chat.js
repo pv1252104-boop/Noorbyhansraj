@@ -100,7 +100,7 @@ function resolveMode(rawMode, isOwner) {
   return isOwner ? "bold" : "dost";
 }
 
-async function callGeminiModel(apiKey, model, extraPrompt, contents, timeoutMs = 4500) {
+async function callGeminiModel(apiKey, model, extraPrompt, contents, timeoutMs = 7500) {
   const is25 = model.startsWith("gemini-2.5");
   const genConfig = is25
     ? { temperature: 0.92, maxOutputTokens: 140, thinkingConfig: { thinkingBudget: 0 } }
@@ -205,7 +205,6 @@ export default async function handler(req, res) {
     const k = (offset) => keys[(startIdx + offset) % keys.length];
 
     let lastErr = { ok: false, status: 503, error: "Gemini API error" };
-        let lastErr = { ok: false, status: 503, error: "Gemini API error" };
     let sawBlocked = false;
     try {
       const winner = await Promise.any(
@@ -229,10 +228,9 @@ export default async function handler(req, res) {
     }
 
     const blocked = sawBlocked || isBlockedErr(lastErr);
-= isBlockedErr(lastErr);
 
     if (blocked && cleanHistory.length > 0) {
-      const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn], 3000);
+      const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn], 4500);
       if (freshRetry.ok) {
         return res.status(200).json({ reply: freshRetry.reply, source: "gemini-fresh-turn", mode: activeMode });
       }
@@ -244,7 +242,7 @@ export default async function handler(req, res) {
     }
 
     const soft = TIMEOUT_REPLIES[Math.floor(Math.random() * TIMEOUT_REPLIES.length)];
-    return res.status(200).json({ reply: soft, source: "timeout-soft-fallback", mode: activeMode });
+    return res.status(200).json({ reply: soft, source: "timeout-soft-fallback", mode: activeMode, debug: lastErr?.error || null });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
