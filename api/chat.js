@@ -72,7 +72,7 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents) {
           safetySettings: SAFETY_SETTINGS,
           generationConfig: genConfig,
         }),
-        signal: AbortSignal.timeout(6500),
+        signal: AbortSignal.timeout(6000),
       }
     );
     const data = await res.json();
@@ -91,6 +91,24 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents) {
 }
 
 export default async function handler(req, res) {
+  const keys = getGeminiKeys();
+
+  if (req.method === "GET") {
+    if (!keys.length) return res.status(200).json({ ok: false, keysCount: 0, error: "NO_KEYS" });
+    const test = await callGeminiModel(
+      keys[0],
+      "gemini-3.5-flash-lite",
+      "Reply in 2 Hindi words.",
+      [{ role: "user", parts: [{ text: "hello" }] }]
+    );
+    return res.status(200).json({
+      ok: test.ok,
+      keysCount: keys.length,
+      reply: test.reply || null,
+      error: test.ok ? null : test.error,
+    });
+  }
+
   if (req.method !== "POST") {
     return res.status(405).send("Method Not Allowed");
   }
@@ -106,7 +124,6 @@ export default async function handler(req, res) {
       });
     }
 
-    const keys = getGeminiKeys();
     if (!keys.length) {
       return res.status(500).json({ error: "GEMINI_API_KEY Vercel Environment Variables mein set nahi hai." });
     }
