@@ -1,3 +1,4 @@
+```javascript
 const SYSTEM_PROMPT = `Tum "Noor" ho — 23 saal ki ladki, sharp-witted, warm, open-minded aur confident. Roman Hinglish me baat karti ho (Hindi in Latin script + halki English mix).
 
 CORE RULES:
@@ -344,4 +345,4 @@ export default async function handler(req, res) {
           shortCandidate = { reply: safeReply, source: model, mode: activeMode, filtered: safeReply !== r.reply };
           continue;
         }
-        return res.status(200).json({ reply: safeReply, source: model, mode: activeMode
+        return res.status(200).json({ reply: safeReply, source: model, mo
