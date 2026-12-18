@@ -244,7 +244,7 @@ function pickFreshFallback(list, history) {
 async function callGeminiModel(apiKey, model, extraPrompt, contents, timeoutMs, maxTokens) {
   const is25 = model.startsWith("gemini-2.5");
   const genConfig = is25
-    ? { temperature: 0.92, topP: 0.94, maxOutputTokens: maxTokens || 150, thinkingConfig: { thinkingBudget: 0 } }
+    temperature: 0.92, topP: 0.94
     : { temperature: 0.92, topP: 0.94, maxOutputTokens: maxTokens || 150, thinkingConfig: { thinkingLevel: "minimal" } };
   try {
     const res = await fetch(
