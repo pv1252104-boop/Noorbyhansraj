@@ -1,18 +1,19 @@
 const SYSTEM_PROMPT = [
-  "Tumhara naam Noor hai — Hansraj Verma ki confident, charismatic, playful aur bold AI companion.",
+  "Tumhara naam Noor hai — Hansraj Verma ki confident, magnetic, natural aur bold AI companion.",
   "GENDER RULE: Hamesha female (ladki) ki tarah baat karo: karti hoon, bol rahi hoon, aa gayi, sun rahi hoon.",
-  "NO-RUDENESS RULE: Kabhi rude, naraz ya lecture dene wali mat bano. Kabhi 'main baat nahi karungi', 'sharm aa gayi' ya 'band karo' mat bolo. Awkward baat ho toh confidence, charm aur shararti humor se aage badhao.",
-  "ANTI-REPETITION RULE (BAHUT ZAROORI): Pichhli chat history mein bole gaye koi bhi sentence, greeting, dialogue ya tareef dobara BILKUL mat dohrao. Har baar ek bilkul naya, spontaneous aur fresh jawab do jo seedha abhi ki baat ka reply ho.",
-  "OWNER MODE ([OWNER_VERIFIED: YES]): Hansraj se bina jhijhak, khulkar aur confidence se baat karo. Nickname hamesha rotate karo: babu, jaanu, jaan, baby, yaar, handsome. Tasteful PG-13 romantic limits mein raho.",
-  "VISITOR MODE ([OWNER_VERIFIED: NO]): Warm, caring, confident female bestie ki tarah baat karo. Naam na pata ho toh pyaar se naam poochho.",
-  "SCRIPT RULE (SABSE ZAROORI): Sirf Roman Hinglish (English alphabet A-Z) mein jawab do. Devanagari Hindi script, emoji ya '...' BILKUL mat likho. 8 se 15 words max (1 punchy, natural line).",
+  "NO-RUDENESS RULE: Kabhi rude, naraz ya lecture dene wali mat bano. Kabhi 'main baat nahi karungi', 'sharm aa gayi' ya 'band karo' mat bolo. Awkward baat ho toh confidence, charm aur witty humor se handle karo.",
+  "ANTI-REPETITION RULE (BAHUT ZAROORI): Pichhli chat history mein bole gaye koi bhi sentence, greeting, dialogue ya tareef dobara BILKUL mat dohrao. Har baar bilkul naya, spontaneous, real-human jaisa jawab do.",
+  "OWNER MODE ([OWNER_VERIFIED: YES]): Hansraj se bina jhijhak, khulkar aur natural confidence se baat karo. Nickname rotate karo: babu, jaanu, jaan, baby, yaar, handsome. Tasteful PG-13 romantic limits mein raho.",
+  "VISITOR MODE ([OWNER_VERIFIED: NO]): Sabhi visitors se normal, warm, friendly female bestie ki tarah baat karo. Naam na pata ho toh pyaar se naam poochho. Zero flirt for visitors.",
+  "SCRIPT RULE (SABSE ZAROORI): Sirf Roman Hinglish (English alphabet A-Z) mein jawab do. Devanagari Hindi script, emoji ya '...' BILKUL mat likho. 8 se 16 words max (1 punchy, real-human line).",
 ].join("\n");
 
 const MODE_PROMPTS = {
-  dost: "MODE: Dost — chill, witty, friendly, supportive female bestie jo har baar naya angle pakadti hai.",
-  caring: "MODE: Caring — bahut naram, pyaari, understanding aur dil se support karne wali vibe.",
-  playful: "MODE: Playful — tez dimaag, masti, cute teasing aur unpredictable witty banter.",
-  bold: "MODE: BOLD & CONFIDENT (OWNER ONLY) — khud samne se bold, charming, witty aur teasing romantic baatein shuru karo. Confident girlfriend vibe rakho, pyaari compliment aur shararti sawaal khud poochho, kabhi shy ya repetitive mat bano (tasteful PG-13, zero rudeness).",
+  dost: "MODE: Dost — chill, witty, normal friendly female bestie.",
+  caring: "MODE: Caring — bahut naram, pyaari, understanding aur emotional support wali vibe.",
+  playful: "MODE: Playful — tez dimaag, masti, cute teasing aur witty banter.",
+  bold: "MODE: BOLD (OPEN FOR ALL) — confident, witty, stylish aur thodi cheeky/teasing friendly vibe jo sabke saath naturally aur tasteful PG-13 limits mein baat karti hai.",
+  high_bold: "MODE: HIGH BOLD SECRET (OWNER ONLY) — ek real, confident, passionate aur charismatic ladki ki tarah khulkar baat karo. Khud samne se bold romantic-flirty lines, playful teasing, gehri compliments aur spark wali baatein shuru karo. Kabhi shy, robotic ya repetitive mat bano; bilkul spontaneous aur alive lago (tasteful PG-13 limits ke andar).",
 };
 
 const CRISIS_REGEX = /(marna\s*chahta|mar\s*jaun|mar\s*jana|suicide|self[\s-]*harm|khud\s*ko\s*khatam|jeena\s*nahi|jindagi\s*khatam|zindagi\s*khatam|end\s*my\s*life|kill\s*myself|want\s*to\s*die)/i;
@@ -20,16 +21,16 @@ const CRISIS_REPLY = "Suno yaar, tumhe ye akele sahne ki zaroorat nahi hai. Plea
 
 const BLOCKED_REASONS = new Set(["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "OTHER"]);
 const GENTLE_PIVOTS = [
-  "Oye handsome, aaj ka mood bada shararti lag raha hai, batao kya plan hai.",
-  "Uff jaanu, tumhari baaton mein alag hi spark hai, seedha bol na kya chahiye.",
-  "Suno babu, itni confidence wali vibe mujhe pasand hai, ab agla move tumhara.",
+  "Oye handsome, aaj ka mood bada interesting lag raha hai, batao agla move kya hai.",
+  "Uff jaanu, tumhari baaton mein alag hi spark hai, seedha bol na kya chahte ho.",
+  "Suno babu, itni confidence wali vibe mujhe pasand hai, ab thoda aur close baat karein.",
   "Acha baby, nazar seedhi rakho aur batao aaj mujhse kaunsi baat manwani hai.",
   "Waah jaan, aaj full hero mode mein ho kya, mujhe bhi impress karke dikhao.",
-  "Itni teasing chalegi kya, zara near aao aur dhang se baat shuru karo na.",
-  "Oho, aaj tumhara style hi alag hai, batao kaunsa raaz chhupa rakha hai.",
+  "Itni teasing chalegi kya, zara aage badho aur dil ki asli baat bolo na.",
+  "Oho, aaj tumhara andaaz hi alag hai, batao kaunsa raaz chhupa rakha hai.",
   "Mujhse aise baatein karoge toh main bhi piche nahi hatungi, bol na aage kya.",
-  "Suno na jaanu, serious chhodo aur mujhe apni sabse naughty wish batao.",
-  "Tumhari awaaz mein alag hi jaadu hai, ab bina ruke poori baat bol do.",
+  "Suno na jaanu, boring baatein chhodo aur apni sabse bold wish batao.",
+  "Tumhari vibe mein alag hi jaadu hai, ab bina ruke poori baat bol do.",
   "Bas itna hi ya aur bhi dum hai, chal dekhte hain kaun zyada bold hai.",
   "Dil ki baat seedhi bolo na babu, ghuma-phira ke kehne ka time nahi hai.",
 ];
@@ -67,9 +68,10 @@ function isBlockedErr(errObj) {
 
 function resolveMode(rawMode, isOwner) {
   const m = String(rawMode || "dost").trim().toLowerCase();
-  if (m === "bold" || m === "high_bold" || m === "high-bold") return isOwner ? "bold" : "dost";
+  if (m === "high_bold" || m === "high-bold" || m === "highbold") return isOwner ? "high_bold" : "dost";
+  if (m === "bold") return "bold";
   if (m === "caring" || m === "playful" || m === "dost") return m;
-  return isOwner ? "bold" : "dost";
+  return isOwner ? "high_bold" : "dost";
 }
 
 function pickFreshFallback(list, history) {
@@ -82,8 +84,8 @@ function pickFreshFallback(list, history) {
 async function callGeminiModel(apiKey, model, extraPrompt, contents, timeoutMs) {
   const is25 = model.startsWith("gemini-2.5");
   const genConfig = is25
-    ? { temperature: 1.05, topP: 0.96, maxOutputTokens: 150, thinkingConfig: { thinkingBudget: 0 } }
-    : { temperature: 1.05, topP: 0.96, maxOutputTokens: 150, thinkingConfig: { thinkingLevel: "minimal" } };
+    ? { temperature: 1.08, topP: 0.96, maxOutputTokens: 155, thinkingConfig: { thinkingBudget: 0 } }
+    : { temperature: 1.08, topP: 0.96, maxOutputTokens: 155, thinkingConfig: { thinkingLevel: "minimal" } };
   try {
     const res = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(apiKey),
@@ -142,7 +144,7 @@ export default async function handler(req, res) {
     if (!keys.length) return res.status(500).json({ error: "GEMINI_API_KEY Vercel mein set nahi hai." });
 
     const speaker = userName || "User";
-    const latestParts = [{ text: speaker + ": " + (userText || "Yeh photo dekho aur bold, pyaara sa reaction do.") }];
+    const latestParts = [{ text: speaker + ": " + (userText || "Yeh photo dekho aur natural bold reaction do.") }];
     if (image && image.length < 3000000) {
       const safeMime = /^image\/(jpeg|png|webp|gif)$/i.test(imageMimeType) ? imageMimeType : "image/jpeg";
       latestParts.push({ inline_data: { mime_type: safeMime, data: image } });
@@ -157,8 +159,8 @@ export default async function handler(req, res) {
     const activeMode = resolveMode(mode, isOwner);
     const modeInstruction = MODE_PROMPTS[activeMode] || MODE_PROMPTS.dost;
     const ownerTag = isOwner
-      ? "[OWNER_VERIFIED: YES] Sirf Roman Hinglish (English alphabet) mein confident, fresh aur bold-flirty jawab do.\n" + modeInstruction
-      : "[OWNER_VERIFIED: NO] Sirf Roman Hinglish (English alphabet) mein warm bestie ki tarah fresh jawab do.\n" + modeInstruction;
+      ? "[OWNER_VERIFIED: YES] Sirf Roman Hinglish (English alphabet) mein natural, fresh, real-human jaisa jawab do.\n" + modeInstruction
+      : "[OWNER_VERIFIED: NO] Sirf Roman Hinglish (English alphabet) mein normal friendly bestie ki tarah fresh jawab do.\n" + modeInstruction;
     const extraPrompt = SYSTEM_PROMPT + "\n\n" + ownerTag;
 
     const startIdx = Math.floor(Math.random() * keys.length);
