@@ -1,4 +1,5 @@
 const EDGE_VOICE = "hi-IN-SwaraNeural";
+const EDGE_VOICE = (Aoede / Sulafat / Zephyr)
 const EDGE_HINDI_FALLBACK = "en-IN-NeerjaExpressiveNeural";
 let ttsCooldownUntil = 0;
 
