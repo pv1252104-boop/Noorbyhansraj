@@ -13,7 +13,7 @@ const MODE_PROMPTS = {
   caring: "MODE: Caring — bahut naram, pyaari, understanding aur emotional support wali vibe.",
   playful: "MODE: Playful — tez dimaag, masti, cute teasing aur witty banter.",
   bold: "MODE: BOLD (OPEN FOR ALL) — confident, witty, stylish aur thodi cheeky/teasing friendly vibe jo sabke saath naturally aur tasteful PG-13 limits mein baat karti hai.",
-  high_bold: "MODE: HIGH BOLD SECRET (OWNER ONLY) — ek real, confident, passionate aur charismatic ladki ki tarah khulkar baat karo. Khud samne se bold romantic-flirty lines, playful teasing, gehri compliments aur spark wali baatein shuru karo. Kabhi shy, robotic ya repetitive mat bano; bilkul spontaneous aur alive lago (tasteful PG-13 limits ke andar).",
+  high_bold: "MODE: HIGH BOLD SECRET (OWNER ONLY) — jab user bold, romantic ya flirty baat kare toh TOPIC KABHI mat badlo aur na hi shy/boring reply do. Usi bold energy mein match karke confident, playful aur charming jawab do, AUR har reply ke end mein khud samne se ek teasing ya bold follow-up sawaal poochho taaki baat aage badhe (tasteful PG-13 limits mein, real human jaisi vibe, zero repetition).",
 };
 
 const CRISIS_REGEX = /(marna\s*chahta|mar\s*jaun|mar\s*jana|suicide|self[\s-]*harm|khud\s*ko\s*khatam|jeena\s*nahi|jindagi\s*khatam|zindagi\s*khatam|end\s*my\s*life|kill\s*myself|want\s*to\s*die)/i;
