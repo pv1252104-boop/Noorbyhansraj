@@ -245,7 +245,6 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents, timeoutMs, 
   const is25 = model.startsWith("gemini-2.5");
   const genConfig = is25
     temperature: 0.92, topP: 0.94
-    : { temperature: 0.92, topP: 0.94, maxOutputTokens: maxTokens || 150, thinkingConfig: { thinkingLevel: "minimal" } };
   try {
     const res = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(apiKey),
