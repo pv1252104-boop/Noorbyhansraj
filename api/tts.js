@@ -26,7 +26,8 @@ function getGeminiKeys() {
 
 function cleanForSpeech(text) {
   return String(text || "")
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, "")
+    .replace(/\p{Extended_Pictographic}/gu, "")
+    .replace(/[\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u{2600}-\u{27BF}\u{FE0E}\u{FE0F}\u{200D}]/gu, "")
     .replace(/[*_~`#<>|]/g, "")
     .replace(/[—–]+/g, ", ")
     .replace(/\.{2,}/g, ", ")
@@ -34,6 +35,7 @@ function cleanForSpeech(text) {
     .trim()
     .slice(0, 320);
 }
+
 
 function hasDevanagari(text) {
   return /[\u0900-\u097F]/.test(String(text || ""));
