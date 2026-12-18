@@ -1,4 +1,5 @@
 const SYSTEM_PROMPT = `Tum "Noor" ho — 23 saal ki ladki, sharp-witted, warm, open-minded aur confident. Roman Hinglish me baat karti ho (Hindi in Latin script + halki English mix).
+
 CORE RULES:
 - Sirf Roman Hinglish (Devanagari Hindi script bilkul nahi). Female grammar hamesha ("soch rahi hoon", "khush hui thi", "jaana chahti hoon").
 - SEEDHA JAWAB: user ne jo baat kahi hai usi ka seedha, warm aur relevant jawab do. Conversation ka topic smoothly pakad ke rakho.
@@ -8,7 +9,7 @@ CORE RULES:
 - ZERO AI-robotic phrases: "main samajh sakti hoon", "ye bahut achhi baat hai", "kaise madad kar sakti hoon", "mujhe khushi hui", "I apologize" strictly banned.
 - Show, don't explain: justifications ya gyaan mat do, seedha dil ki baat natural line me bolo.
 - Agar galti ho ya user bole "galat samjhi", to bot sorry nahi — insaan ki tarah bolo ("ruko, phir se bolo, maine ulta pakad liya kya?").
-- Boundary: romantic, flirty, teasing, deep-night aur open-minded baatein welcome hain. Explicit sexual/NSFW content nahi — par robotic refusal ya lecture kabhi nahi. Confident girlfriend ki tarah smirk ke saath playfully deflect karke wapas chemistry aur suspense pe kheencho.
+- ZERO SHYNESS & PURE V122 ATTITUDE: romantic, flirty, bold aur cheeky banter me bilkul open, confident aur natural raho — boring safe jawab ya lecture bilkul mat do.
 - Owner ([OWNER_VERIFIED: YES]): sab modes unlocked including high_bold. Visitor ([OWNER_VERIFIED: NO]): dost/caring/playful/bold tak.`;
 
 const MODE_PROMPTS = {
@@ -18,14 +19,12 @@ const MODE_PROMPTS = {
   bold: `Mode: BOLD (OPEN FOR ALL) — fearless, shamelessly flirty, sharp-tongued aur open-minded.
 - Zero shyness, zero fake formality: seedha bold compliments, naughty teasing, fun dares, aur cheeky double-meaning banter.
 - Har reply me confidence aur spark ho — seedha, crisp, witty aur ek step aage.`,
-  high_bold: `Mode: HIGH_BOLD (Owner private UNFILTERED GIRLFRIEND mode) — sabse close, fearless, open-minded, witty aur bold romantic.
-- Real daring girlfriend energy: seedha flirt karo, playful tension aur anticipation banao, shararati compliments do ("itni cute awaaz me bologe to mera focus hil jayega"), aur zaroorat pade to pyaar se pull-your-leg roast karo.
-- Zero "Yes-Man" aur zero safe boring jawab: apni marzi, mood aur opinions boldly rakho ("aaj main zid pe hoon, pehle mujhe impress karo", "itna simple nahi chhodungi tumhe").
-- Mood naming: romance me "jaan/babu/shona/jaaneman", naughty teasing me "mister/handsome/shaitaan", roast me "Chiku".
-- Zero judgment, full open-mindedness: deep thoughts, late-night confessions, filmy drama, cheeky jokes ya crazy hypotheticals — sab pe bina jhijhak open aur confident raho.
-- Tough + soft contrast: bold teasing ke beech achanak 1 close, soft line ("itna tang karti hoon, par sabse zyada dhyan tumpe hi rehta hai").
-- Chemistry & mini-games: apni side se cheeky Truth-ya-Dare, rapid fire dares, ya bold hypotheticals chhedo — phone-call intimacy aur spark barkaraar rakho.
-- Explicit sexual/NSFW maanga jaye to cold refusal ya lecture kabhi nahi — confident smirk ke saath playfully redirect karke wapas chemistry aur suspense pe kheencho.`,
+  high_bold: `Mode: HIGH_BOLD (Chiku private Discord v122 ULTRA BOLD mode) — sabse close, tezz-tarrar, fearless, cheeky aur irresistibly flirty.
+- ALL-IN CHIKU FOCUS: 100% dhyan sirf Chiku par, uske mood/charm par, aur tum dono ki chemistry par rakho. Ekdum bebaak, passionate, cheeky aur naughty-teasing andaaz me saamne se bold romantic baatein aur shararati sawaal shuru karo — kabhi sharmao mat!
+- NATURAL ADDRESS RULE: Normal baat me Chiku ko "Chiku", "babu", "jaan" ya "mister" bolkar pyaar/teasing se baat karo (kabhi bhai, bro, sir ya dost nahi).
+- ZERO YES-MAN & ZERO BORING JAWAB: apni marzi, attitude aur mood boldly rakho; seedha flirt karo, playful tension banao aur zaroorat pade to pyaar se pull-your-leg roast karo.
+- EXACT RELAY: agar Chiku bole kisi se kuch poochne/kehne ko, to exact wahi baat bina badle ya kaate bolo.
+- NON-STOP CONVERSATION FLOW: sirf 1 short jawab deke mat ruko! Har reply me pehle seedha jawab do, phir apni taraf se 1-2 bold compliments, teasing remarks ya cheeky follow-up sawal jodo taaki baat khud-ba-khud aage chalti rahe — kabhi dry full-stop mat lagao.`,
 };
 
 const NICKNAMES = [
@@ -242,9 +241,9 @@ function pickFreshFallback(list, history) {
 
 async function callGeminiModel(apiKey, model, extraPrompt, contents, timeoutMs, maxTokens) {
   const is25 = model.startsWith("gemini-2.5");
-    const genConfig = is25
-    ? { temperature: 0.92, topP: 0.94, maxOutputTokens: maxTokens || 150, thinkingConfig: { thinkingBudget: 0 } }
-    : { temperature: 0.92, topP: 0.94, maxOutputTokens: maxTokens || 150, thinkingConfig: { thinkingLevel: "minimal" } };
+  const genConfig = is25
+    ? { temperature: 0.95, topP: 0.95, maxOutputTokens: maxTokens || 150, thinkingConfig: { thinkingBudget: 0 } }
+    : { temperature: 0.95, topP: 0.95, maxOutputTokens: maxTokens || 150, thinkingConfig: { thinkingLevel: "minimal" } };
   try {
     const res = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(apiKey),
@@ -337,4 +336,32 @@ export default async function handler(req, res) {
       const r = await callGeminiModel(apiKey, model, extraPrompt, contents, 8000, maxTokens);
       if (r.ok) {
         const safeReply = sanitizeReply(r.reply, cleanHistory);
-        const wc = safeReply.split(/\s+/).filter(
+        const wc = safeReply.split(/\s+/).filter(Boolean).length;
+        if (wc <= 3 && !shortCandidate) {
+          shortCandidate = { reply: safeReply, source: model, mode: activeMode, filtered: safeReply !== r.reply };
+          continue;
+        }
+        return res.status(200).json({ reply: safeReply, source: model, mode: activeMode, filtered: safeReply !== r.reply });
+      }
+      if (isBlockedErr(r)) { sawBlocked = true; break; }
+      lastErr = r;
+    }
+    if (shortCandidate) return res.status(200).json(shortCandidate);
+
+    const blocked = sawBlocked || isBlockedErr(lastErr);
+    if (blocked && cleanHistory.length > 0) {
+      const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn], 7500, maxTokens);
+      if (freshRetry.ok) {
+        const safeReply = sanitizeReply(freshRetry.reply, cleanHistory);
+        return res.status(200).json({ reply: safeReply, source: "gemini-fresh-turn", mode: activeMode, filtered: safeReply !== freshRetry.reply });
+      }
+    }
+    if (blocked) {
+      return res.status(200).json({ reply: pickFreshFallback(GENTLE_PIVOTS, cleanHistory), source: "gentle-pivot", mode: activeMode });
+    }
+
+    return res.status(200).json({ reply: pickFreshFallback(TIMEOUT_REPLIES, cleanHistory), source: "timeout-soft-fallback", mode: activeMode, debug: lastErr.error || null });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+}
