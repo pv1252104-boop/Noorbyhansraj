@@ -136,10 +136,10 @@ function buildSystemInstruction(history, mode, isOwner, userText) {
   else if (list.length >= 2) arc = "ARC (mid flow): Teasing, inside jokes aur momentum hold rakho — mood achanak reset mat karo.";
 
   const lengthRule = moodBoost.startsWith("SOFT_CARE") || isShort
-    ? "LENGTH: 10-20 words (real, natural, breathable)."
+    ? "LENGTH: 14-24 words (1-2 warm, natural sentences — 1-3 words ka chhota reply bilkul mat do)."
     : mode === "high_bold"
-      ? "LENGTH: 14-26 words (deep, warm, kabhi sirf 5-7 words ka punchy reaction)."
-      : "LENGTH: 8-18 words.";
+      ? "LENGTH: 18-32 words (1-2 deep, warm, expressive sentences — chhota dry reply mat do)."
+      : "LENGTH: 12-24 words (1-2 full natural sentences — 1-3 words ka reply mat do).";
 
   const turnRule = lastEndedQuestion
     ? "TURN: Pichhla reply sawal (?) pe khatam hua tha — is baar statement, tease ya soft line pe ruko (question zaroori nahi)."
@@ -280,7 +280,7 @@ export default async function handler(req, res) {
     if (!keys.length) return res.status(200).json({ ok: false, keysCount: 0, error: "NO_KEYS" });
     let test = await callGeminiModel(keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 9000, 40);
     if (!test.ok) test = await callGeminiModel(keys[1] || keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 9000, 40);
-    return res.status(200).json({ ok: test.ok, keysCount: keys.length, modes: Object.keys(MODE_PROMPTS), version: "v4", reply: test.reply || null, error: test.ok ? null : test.error });
+    return res.status(200).json({ ok: test.ok, keysCount: keys.length, modes: Object.keys(MODE_PROMPTS), version: "v4.1", reply: test.reply || null, error: test.ok ? null : test.error });
   }
 
   if (req.method !== "POST") return res.status(405).send("Method Not Allowed");
@@ -315,7 +315,7 @@ export default async function handler(req, res) {
     const isOwner = ownerPin.trim() === expectedPin;
     const activeMode = resolveMode(mode, isOwner);
     const extraPrompt = buildSystemInstruction(cleanHistory, activeMode, isOwner, userText);
-    const maxTokens = activeMode === "high_bold" ? 170 : 120;
+    const maxTokens = activeMode === "high_bold" ? 220 : 170;
 
     const startIdx = Math.floor(Math.random() * keys.length);
     const k = (offset) => keys[(startIdx + offset) % keys.length];
@@ -328,23 +328,22 @@ export default async function handler(req, res) {
       [k(2), "gemini-3.5-flash-lite"],
       [k(0), "gemini-3.5-flash"],
     ];
+    let shortCandidate = null;
     for (const [apiKey, model] of attempts) {
       const r = await callGeminiModel(apiKey, model, extraPrompt, contents, 8000, maxTokens);
       if (r.ok) {
         const safeReply = sanitizeReply(r.reply, cleanHistory);
+        const wc = safeReply.split(/\s+/).filter(Boolean).length;
+        if (wc <= 3 && !shortCandidate) {
+          shortCandidate = { reply: safeReply, source: model, mode: activeMode, filtered: safeReply !== r.reply };
+          continue;
+        }
         return res.status(200).json({ reply: safeReply, source: model, mode: activeMode, filtered: safeReply !== r.reply });
       }
       if (isBlockedErr(r)) { sawBlocked = true; break; }
       lastErr = r;
     }
+    if (shortCandidate) return res.status(200).json(shortCandidate);
 
     const blocked = sawBlocked || isBlockedErr(lastErr);
-    if (blocked && cleanHistory.length > 0) {
-      const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn], 7500, maxTokens);
-      if (freshRetry.ok) {
-        const safeReply = sanitizeReply(freshRetry.reply, cleanHistory);
-        return res.status(200).json({ reply: safeReply, source: "gemini-fresh-turn", mode: activeMode, filtered: safeReply !== freshRetry.reply });
-      }
-    }
-    if (blocked) {
-      return res.status(200).json({ reply: pickFreshFallba
+    if (blocked && cleanHistory.length >
