@@ -44,7 +44,7 @@ function pickNickname() {
 function getISTInfo() {
   const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
   const hour = ist.getUTCHours();
-  const day = ist.getUTCDay(); // 0=Sun, 1=Mon, 5=Fri, 6=Sat
+  const day = ist.getUTCDay();
   let timeMood = "DAY";
   if (hour >= 23 || hour < 5) timeMood = "LATE_NIGHT";
   else if (hour < 11) timeMood = "MORNING";
@@ -234,7 +234,7 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents, timeoutMs, 
           safetySettings: SAFETY_SETTINGS,
           generationConfig: genConfig,
         }),
-        signal: AbortSignal.timeout(timeoutMs || 5500),
+        signal: AbortSignal.timeout(timeoutMs || 8000),
       }
     );
     const data = await res.json();
@@ -258,9 +258,9 @@ export default async function handler(req, res) {
   const keys = getGeminiKeys();
 
   if (req.method === "GET") {
-        let test = await callGeminiModel(keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 9000, 40);
+    if (!keys.length) return res.status(200).json({ ok: false, keysCount: 0, error: "NO_KEYS" });
+    let test = await callGeminiModel(keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 9000, 40);
     if (!test.ok) test = await callGeminiModel(keys[1] || keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 9000, 40);
-    if (!test.ok) test = await callGeminiModel(keys[1] || keys[0], "gemini-3.5-flash", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 5000, 40);
     return res.status(200).json({ ok: test.ok, keysCount: keys.length, modes: Object.keys(MODE_PROMPTS), version: "v3", reply: test.reply || null, error: test.ok ? null : test.error });
   }
 
@@ -303,7 +303,6 @@ export default async function handler(req, res) {
     let lastErr = { ok: false, status: 503, error: "Gemini API error" };
     let sawBlocked = false;
 
-    // Fast 5.5s failover across keys so replies feel instant
     const attempts = [
       [k(0), "gemini-3.5-flash-lite"],
       [k(1), "gemini-3.5-flash-lite"],
@@ -311,7 +310,7 @@ export default async function handler(req, res) {
       [k(0), "gemini-3.5-flash"],
     ];
     for (const [apiKey, model] of attempts) {
-            const r = await callGeminiModel(apiKey, model, extraPrompt, contents, 8000, maxTokens):
+      const r = await callGeminiModel(apiKey, model, extraPrompt, contents, 8000, maxTokens);
       if (r.ok) return res.status(200).json({ reply: r.reply, source: model, mode: activeMode });
       if (isBlockedErr(r)) { sawBlocked = true; break; }
       lastErr = r;
@@ -319,7 +318,7 @@ export default async function handler(req, res) {
 
     const blocked = sawBlocked || isBlockedErr(lastErr);
     if (blocked && cleanHistory.length > 0) {
-      const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn], 5000, maxTokens);
+      const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn], 7500, maxTokens);
       if (freshRetry.ok) return res.status(200).json({ reply: freshRetry.reply, source: "gemini-fresh-turn", mode: activeMode });
     }
     if (blocked) {
