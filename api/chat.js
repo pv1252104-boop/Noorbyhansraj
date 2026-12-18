@@ -52,7 +52,9 @@ const MODE_PROMPTS = {
 
 const NICKNAMES = [
   "jaan", "babu", "shona", "mera hero", "shaitaan",
-  "mister", "o bande", "silly", "handsome", "pyaare",
+  "mister", "jaaneman", "silly", "handsome", "pyaare",
+];
+
 ];
 const _nickState = { recent: [] };
 function pickNickname() {
