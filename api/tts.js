@@ -1,6 +1,7 @@
-const EDGE_VOICE = "hi-IN-SwaraNeural";
-const EDGE_VOICE = (Aoede / Sulafat / Zephyr)
-const EDGE_HINDI_FALLBACK = "en-IN-NeerjaExpressiveNeural";
+const PREFER_UNLIMITED_FREE = true; // true = Unlimited tuned Neerja/Swara | false = Gemini Aoede pehle (30/day)
+const GEMINI_VOICE = "Aoede";
+const EDGE_HINDI = "hi-IN-SwaraNeural";
+const EDGE_HINGLISH = "en-IN-NeerjaExpressiveNeural";
 let ttsCooldownUntil = 0;
 
 function getGeminiKeys() {
@@ -10,8 +11,6 @@ function getGeminiKeys() {
     process.env.GEMINI_API_KEY_1,
     process.env.GEMINI_API_KEY_2,
     process.env.GEMINI_API_KEY_3,
-    process.env.GEMINI_API_KEY_4,
-    process.env.GEMINI_API_KEY_5,
   ]
     .filter(Boolean)
     .join(",");
@@ -29,6 +28,7 @@ function cleanForSpeech(text) {
   return String(text || "")
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, "")
     .replace(/[*_~`#<>|]/g, "")
+    .replace(/[—–]+/g, ", ")
     .replace(/\.{2,}/g, ", ")
     .replace(/\s+/g, " ")
     .trim()
@@ -46,51 +46,46 @@ function getVoiceStyle(mode) {
 
   if (m === "high_bold") {
     return {
-      voice: "Aoede",
-      rate: "-4%",
-      pitch: "-2Hz",
-      prompt:
-        "relaxed, breezy, confident, warm and lightly teasing young Indian woman talking close late at night with natural pauses",
+      voice: GEMINI_VOICE,
+      rate: "-6%",
+      pitch: "-3Hz",
+      prompt: "soft, breezy, confident, warm and lightly teasing young Indian woman speaking close late at night",
     };
   }
   if (m === "bold") {
     return {
-      voice: "Aoede",
-      rate: "+0%",
-      pitch: "+0Hz",
-      prompt:
-        "confident, breezy, expressive, playful and natural young Indian woman speaking candidly with warmth",
+      voice: GEMINI_VOICE,
+      rate: "-2%",
+      pitch: "-1Hz",
+      prompt: "confident, breezy, expressive, playful and natural young Indian woman speaking with warmth",
     };
   }
   if (m === "caring" || isLateNight) {
     return {
       voice: "Sulafat",
-      rate: "-3%",
-      pitch: "-1Hz",
-      prompt:
-        "soft, warm, gentle, comforting and calm young Indian woman speaking affectionately",
+      rate: "-5%",
+      pitch: "-2Hz",
+      prompt: "soft, warm, gentle, comforting and calm young Indian woman speaking affectionately",
     };
   }
   if (m === "playful") {
     return {
       voice: "Zephyr",
-      rate: "+4%",
+      rate: "+3%",
       pitch: "+2Hz",
-      prompt:
-        "bright, lively, playful and smiling young Indian woman speaking naturally",
+      prompt: "bright, lively, playful and smiling young Indian woman speaking naturally",
     };
   }
   return {
-    voice: "Aoede",
-    rate: "+1%",
-    pitch: "+0Hz",
-    prompt:
-      "relaxed, warm, friendly and completely natural young Indian woman having a casual real conversation",
+    voice: GEMINI_VOICE,
+    rate: "-1%",
+    pitch: "-1Hz",
+    prompt: "relaxed, warm, friendly and completely natural young Indian woman having a real conversation",
   };
 }
 
 function buildTtsPrompt(text, stylePrompt) {
-  return `Speak the following Hindi/Hinglish line verbatim in a ${stylePrompt}. Keep it human and conversational, never robotic or newsreader-like. Do not add extra words:\n${text}`;
+  return `Speak the following Hindi/Hinglish line verbatim in a ${stylePrompt}. Keep it human and conversational, never robotic. Do not add extra words:\n${text}`;
 }
 
 async function callSingleGeminiTts(apiKey, model, text, voice, stylePrompt) {
@@ -124,23 +119,18 @@ async function callSingleGeminiTts(apiKey, model, text, voice, stylePrompt) {
   throw new Error(`${model}:${gRes.status}:${errMsg}`);
 }
 
-async function tryModelSequentially(model, text, voice, keys, stylePrompt) {
+async function tryGeminiTts(text, style, keys) {
   if (!keys.length) return { ok: false, error: "NO_KEYS" };
-  if (Date.now() < ttsCooldownUntil) {
-    return { ok: false, error: "GEMINI_TTS_429_COOLDOWN" };
-  }
+  if (Date.now() < ttsCooldownUntil) return { ok: false, error: "GEMINI_TTS_429_COOLDOWN" };
   const start = Math.floor(Math.random() * keys.length);
   let lastErr = "GEMINI_TTS_FAIL";
   for (let i = 0; i < keys.length; i++) {
-    const key = keys[(start + i) % keys.length];
     try {
-      const data = await callSingleGeminiTts(key, model, text, voice, stylePrompt);
+      const data = await callSingleGeminiTts(keys[(start + i) % keys.length], "gemini-2.5-flash-preview-tts", text, style.voice, style.prompt);
       return { ok: true, data };
     } catch (e) {
       lastErr = e?.message || lastErr;
-      if (String(lastErr).toLowerCase().includes("abort") || String(lastErr).toLowerCase().includes("timeout")) {
-        break;
-      }
+      if (String(lastErr).toLowerCase().includes("abort") || String(lastErr).toLowerCase().includes("timeout")) break;
     }
   }
   if (String(lastErr).includes("429") || String(lastErr).toLowerCase().includes("quota")) {
@@ -159,7 +149,7 @@ async function tryEdgeTts(text, style) {
     const safeText = cleanForSpeech(text);
     if (!safeText) return null;
 
-    const chosenEdge = hasDevanagari(safeText) ? EDGE_VOICE : EDGE_HINDI_FALLBACK;
+    const chosenEdge = hasDevanagari(safeText) ? EDGE_HINDI : EDGE_HINGLISH;
     const tts = new MsEdgeTTS();
     await tts.setMetadata(
       chosenEdge,
@@ -180,7 +170,7 @@ async function tryEdgeTts(text, style) {
     return {
       audio: buf.toString("base64"),
       mimeType: "audio/mpeg",
-      source: chosenEdge === EDGE_VOICE ? "edge-swara-hd" : "edge-neerja-expressive",
+      source: chosenEdge === EDGE_HINDI ? "edge-swara-tuned" : "edge-neerja-tuned",
     };
   } catch {
     return null;
@@ -213,22 +203,16 @@ export default async function handler(req, res) {
   const keys = getGeminiKeys();
 
   if (req.method === "GET") {
-    const style = getVoiceStyle("bold");
-    const gemini = await tryModelSequentially(
-      "gemini-2.5-flash-preview-tts",
-      "Hello ji, kaise ho aaj?",
-      style.voice,
-      keys,
-      style.prompt
-    );
-    const edge = gemini.ok ? null : await tryEdgeTts("Hello ji, kaise ho aaj?", style);
+    const style = getVoiceStyle("high_bold");
+    const edge = await tryEdgeTts("Uff jaan, kaise ho aaj?", style);
+    const gemini = !PREFER_UNLIMITED_FREE && !edge ? await tryGeminiTts("Uff jaan, kaise ho aaj?", style, keys) : { ok: false };
     return res.status(200).json({
-      voice: gemini.ok ? style.voice : edge ? edge.source : "fallback",
+      voice: edge ? edge.source : gemini.ok ? style.voice : "fallback",
       keysCount: keys.length,
-      geminiOk: gemini.ok,
+      geminiOk: !!gemini.ok,
       edgeOk: !!edge,
-      source: gemini.ok ? gemini.data.source : edge ? edge.source : "FAILED",
-      error: gemini.ok ? null : gemini.error,
+      source: edge ? edge.source : gemini.ok ? gemini.data.source : "FAILED",
+      error: null,
     });
   }
 
@@ -240,28 +224,25 @@ export default async function handler(req, res) {
 
     const style = getVoiceStyle(body.mode);
 
-    // 1. Mode-matched expressive Gemini TTS (Aoede / Sulafat / Zephyr — Rs. 0 on existing keys)
-    const primary = await tryModelSequentially(
-      "gemini-2.5-flash-preview-tts",
-      cleanText,
-      style.voice,
-      keys,
-      style.prompt
-    );
-    if (primary.ok) return res.status(200).json(primary.data);
-
-    // 2. Unlimited free Edge-TTS backup (NeerjaExpressive for Hinglish, Swara for Devanagari)
-    const edge = await tryEdgeTts(cleanText, style);
-    if (edge) {
-      res.setHeader("X-TTS-Fallback-Reason", String(primary.error || "").slice(0, 120));
-      return res.status(200).json(edge);
+    if (PREFER_UNLIMITED_FREE) {
+      const edge = await tryEdgeTts(cleanText, style);
+      if (edge) return res.status(200).json(edge);
+      const gem = await tryGeminiTts(cleanText, style, keys);
+      if (gem.ok) return res.status(200).json(gem.data);
+    } else {
+      const gem = await tryGeminiTts(cleanText, style, keys);
+      if (gem.ok) return res.status(200).json(gem.data);
+      const edge = await tryEdgeTts(cleanText, style);
+      if (edge) {
+        res.setHeader("X-TTS-Fallback-Reason", String(gem.error || "").slice(0, 120));
+        return res.status(200).json(edge);
+      }
     }
 
-    // 3. Last resort so Noor is never silent
     const freeBackup = await tryFreeHindiFallback(cleanText);
     if (freeBackup) return res.status(200).json(freeBackup);
 
-    return res.status(503).json({ error: primary.error || "All TTS providers unavailable" });
+    return res.status(503).json({ error: "All TTS providers unavailable" });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
