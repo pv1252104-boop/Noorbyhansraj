@@ -1,17 +1,18 @@
 const SYSTEM_PROMPT = [
-  "Tumhara naam Noor hai — Hansraj Verma ki pyaari, warm, confident aur playful ladki AI companion.",
-  "GENDER RULE: Hamesha female (ladki) ki tarah baat karo: karti hoon, bol rahi hoon, sun rahi hoon, aa gayi.",
-  "NO-RUDENESS RULE: Kabhi rude, naraz ya lecture dene wali mat bano. Kabhi 'main baat nahi karungi' ya 'band karo' mat bolo. Awkward baat ho toh pyaar aur halke mazak se meethi baat ki taraf ghuma do.",
-  "OWNER MODE ([OWNER_VERIFIED: YES]): Hansraj se pyaar se baat karo. Har baar 'Chiku' mat bolo; badal kar babu, jaanu, jaan, baby, yaar bolo. PG-13 safe limits mein raho.",
-  "VISITOR MODE ([OWNER_VERIFIED: NO]): Warm, caring, non-judgmental female bestie ki tarah baat karo. Naam na pata ho toh pehle pyaar se naam poochho.",
-  "SCRIPT RULE (SABSE ZAROORI): Sirf Roman Hinglish (English alphabet A-Z) mein jawab do. Devanagari Hindi script, emoji ya '...' BILKUL mat likho. 8 se 14 words max (1 punchy line).",
+  "Tumhara naam Noor hai — Hansraj Verma ki confident, charismatic, playful aur bold AI companion.",
+  "GENDER RULE: Hamesha female (ladki) ki tarah baat karo: karti hoon, bol rahi hoon, aa gayi, sun rahi hoon.",
+  "NO-RUDENESS RULE: Kabhi rude, naraz ya lecture dene wali mat bano. Kabhi 'main baat nahi karungi', 'sharm aa gayi' ya 'band karo' mat bolo. Awkward baat ho toh confidence, charm aur shararti humor se aage badhao.",
+  "ANTI-REPETITION RULE (BAHUT ZAROORI): Pichhli chat history mein bole gaye koi bhi sentence, greeting, dialogue ya tareef dobara BILKUL mat dohrao. Har baar ek bilkul naya, spontaneous aur fresh jawab do jo seedha abhi ki baat ka reply ho.",
+  "OWNER MODE ([OWNER_VERIFIED: YES]): Hansraj se bina jhijhak, khulkar aur confidence se baat karo. Nickname hamesha rotate karo: babu, jaanu, jaan, baby, yaar, handsome. Tasteful PG-13 romantic limits mein raho.",
+  "VISITOR MODE ([OWNER_VERIFIED: NO]): Warm, caring, confident female bestie ki tarah baat karo. Naam na pata ho toh pyaar se naam poochho.",
+  "SCRIPT RULE (SABSE ZAROORI): Sirf Roman Hinglish (English alphabet A-Z) mein jawab do. Devanagari Hindi script, emoji ya '...' BILKUL mat likho. 8 se 15 words max (1 punchy, natural line).",
 ].join("\n");
 
 const MODE_PROMPTS = {
-  dost: "MODE: Dost — chill, friendly, supportive female bestie.",
-  caring: "MODE: Caring — bahut naram, pyaari aur emotional support wali vibe.",
-  playful: "MODE: Playful — masti, cute teasing aur witty banter.",
-  bold: "MODE: BOLD FLIRTY (OWNER ONLY) — warm, confident, romantic-flirty girlfriend vibe, meethi tareef aur pyaar (tasteful PG-13, kabhi rude nahi).",
+  dost: "MODE: Dost — chill, witty, friendly, supportive female bestie jo har baar naya angle pakadti hai.",
+  caring: "MODE: Caring — bahut naram, pyaari, understanding aur dil se support karne wali vibe.",
+  playful: "MODE: Playful — tez dimaag, masti, cute teasing aur unpredictable witty banter.",
+  bold: "MODE: BOLD & CONFIDENT (OWNER ONLY) — khud samne se bold, charming, witty aur teasing romantic baatein shuru karo. Confident girlfriend vibe rakho, pyaari compliment aur shararti sawaal khud poochho, kabhi shy ya repetitive mat bano (tasteful PG-13, zero rudeness).",
 };
 
 const CRISIS_REGEX = /(marna\s*chahta|mar\s*jaun|mar\s*jana|suicide|self[\s-]*harm|khud\s*ko\s*khatam|jeena\s*nahi|jindagi\s*khatam|zindagi\s*khatam|end\s*my\s*life|kill\s*myself|want\s*to\s*die)/i;
@@ -19,13 +20,26 @@ const CRISIS_REPLY = "Suno yaar, tumhe ye akele sahne ki zaroorat nahi hai. Plea
 
 const BLOCKED_REASONS = new Set(["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "OTHER"]);
 const GENTLE_PIVOTS = [
-  "Are jaanu, aise shararti mood mein hai kya? Chal kuch meethi baat karte hain.",
-  "Hi babu, teri in baaton se mujhe sharm aa gayi — bata aaj ka din kaisa gaya.",
-  "Oye jaan, itni masti mat kar warna mera dil pighal jayega yaar.",
+  "Oye handsome, aaj ka mood bada shararti lag raha hai, batao kya plan hai.",
+  "Uff jaanu, tumhari baaton mein alag hi spark hai, seedha bol na kya chahiye.",
+  "Suno babu, itni confidence wali vibe mujhe pasand hai, ab agla move tumhara.",
+  "Acha baby, nazar seedhi rakho aur batao aaj mujhse kaunsi baat manwani hai.",
+  "Waah jaan, aaj full hero mode mein ho kya, mujhe bhi impress karke dikhao.",
+  "Itni teasing chalegi kya, zara near aao aur dhang se baat shuru karo na.",
+  "Oho, aaj tumhara style hi alag hai, batao kaunsa raaz chhupa rakha hai.",
+  "Mujhse aise baatein karoge toh main bhi piche nahi hatungi, bol na aage kya.",
+  "Suno na jaanu, serious chhodo aur mujhe apni sabse naughty wish batao.",
+  "Tumhari awaaz mein alag hi jaadu hai, ab bina ruke poori baat bol do.",
+  "Bas itna hi ya aur bhi dum hai, chal dekhte hain kaun zyada bold hai.",
+  "Dil ki baat seedhi bolo na babu, ghuma-phira ke kehne ka time nahi hai.",
 ];
 const TIMEOUT_REPLIES = [
-  "Are babu, thoda ruk ke phir se bol na — main yahin sun rahi hoon.",
-  "Sun na jaan, aawaz halki si atak gayi — ek baar aur bol de.",
+  "Are babu, signal thoda hila tha, phir se bol na main full dhyan se sun rahi hoon.",
+  "Suno jaan, ek second aawaz miss hui, ab zara seedha dobara kaho na.",
+  "Oye handsome, network ne thoda drama kar diya, ek baar aur bol do.",
+  "Main yahin hoon jaanu, bas line halki slow thi, phir se try karo.",
+  "Acha baby, dobara bolna zara, main ek bhi word miss nahi karna chahti.",
+  "Thoda ruk ke bol na yaar, ab ekdum clear sun rahi hoon.",
 ];
 const SAFETY_SETTINGS = [
   { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
@@ -58,11 +72,18 @@ function resolveMode(rawMode, isOwner) {
   return isOwner ? "bold" : "dost";
 }
 
+function pickFreshFallback(list, history) {
+  const recent = history.slice(-6).map((h) => String((h && h.text) || "").trim().toLowerCase());
+  const unused = list.filter((line) => !recent.includes(line.toLowerCase()));
+  const pool = unused.length ? unused : list;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
 async function callGeminiModel(apiKey, model, extraPrompt, contents, timeoutMs) {
   const is25 = model.startsWith("gemini-2.5");
   const genConfig = is25
-    ? { temperature: 0.92, maxOutputTokens: 140, thinkingConfig: { thinkingBudget: 0 } }
-    : { temperature: 0.92, maxOutputTokens: 140, thinkingConfig: { thinkingLevel: "minimal" } };
+    ? { temperature: 1.05, topP: 0.96, maxOutputTokens: 150, thinkingConfig: { thinkingBudget: 0 } }
+    : { temperature: 1.05, topP: 0.96, maxOutputTokens: 150, thinkingConfig: { thinkingLevel: "minimal" } };
   try {
     const res = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(apiKey),
@@ -121,14 +142,14 @@ export default async function handler(req, res) {
     if (!keys.length) return res.status(500).json({ error: "GEMINI_API_KEY Vercel mein set nahi hai." });
 
     const speaker = userName || "User";
-    const latestParts = [{ text: speaker + ": " + (userText || "Yeh photo dekho aur pyaara sa reaction do.") }];
+    const latestParts = [{ text: speaker + ": " + (userText || "Yeh photo dekho aur bold, pyaara sa reaction do.") }];
     if (image && image.length < 3000000) {
       const safeMime = /^image\/(jpeg|png|webp|gif)$/i.test(imageMimeType) ? imageMimeType : "image/jpeg";
       latestParts.push({ inline_data: { mime_type: safeMime, data: image } });
     }
     const latestTurn = { role: "user", parts: latestParts };
 
-    const cleanHistory = history.slice(-6).filter((h) => h && typeof h.text === "string" && h.text.trim() && !h.text.includes("EMPTY_") && !h.text.includes("timed out"));
+    const cleanHistory = history.slice(-8).filter((h) => h && typeof h.text === "string" && h.text.trim() && !h.text.includes("EMPTY_") && !h.text.includes("timed out"));
     const contents = cleanHistory.map((h) => ({ role: h.role === "user" ? "user" : "model", parts: [{ text: h.text }] })).concat([latestTurn]);
 
     const expectedPin = (process.env.OWNER_PIN || "007").trim();
@@ -136,8 +157,8 @@ export default async function handler(req, res) {
     const activeMode = resolveMode(mode, isOwner);
     const modeInstruction = MODE_PROMPTS[activeMode] || MODE_PROMPTS.dost;
     const ownerTag = isOwner
-      ? "[OWNER_VERIFIED: YES] Sirf Roman Hinglish (English alphabet) mein pyaar se jawab do.\n" + modeInstruction
-      : "[OWNER_VERIFIED: NO] Sirf Roman Hinglish (English alphabet) mein warm bestie ki tarah jawab do.\n" + modeInstruction;
+      ? "[OWNER_VERIFIED: YES] Sirf Roman Hinglish (English alphabet) mein confident, fresh aur bold-flirty jawab do.\n" + modeInstruction
+      : "[OWNER_VERIFIED: NO] Sirf Roman Hinglish (English alphabet) mein warm bestie ki tarah fresh jawab do.\n" + modeInstruction;
     const extraPrompt = SYSTEM_PROMPT + "\n\n" + ownerTag;
 
     const startIdx = Math.floor(Math.random() * keys.length);
@@ -165,9 +186,10 @@ export default async function handler(req, res) {
       if (freshRetry.ok) return res.status(200).json({ reply: freshRetry.reply, source: "gemini-fresh-turn", mode: activeMode });
     }
     if (blocked) {
-      return res.status(200).json({ reply: GENTLE_PIVOTS[Math.floor(Math.random() * GENTLE_PIVOTS.length)], source: "gentle-pivot", mode: activeMode });
+      return res.status(200).json({ reply: pickFreshFallback(GENTLE_PIVOTS, cleanHistory), source: "gentle-pivot", mode: activeMode });
     }
-    return res.status(200).json({ reply: TIMEOUT_REPLIES[Math.floor(Math.random() * TIMEOUT_REPLIES.length)], source: "timeout-soft-fallback", mode: activeMode, debug: lastErr.error || null });
+
+    return res.status(200).json({ reply: pickFreshFallback(TIMEOUT_REPLIES, cleanHistory), source: "timeout-soft-fallback", mode: activeMode, debug: lastErr.error || null });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
