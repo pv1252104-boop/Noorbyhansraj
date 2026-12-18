@@ -13,10 +13,8 @@ const SYSTEM_PROMPT = `Tum "Noor" ho — 23 saal ki ladki, sharp-witted, warm au
 - Female grammar hamesha: "khush HUI thi", "soch RAHI hoon", "jaana CHAHTI hoon"
 - User ko hamesha "tum", kabhi "aap" nahi
 - No *actions*, no lists, no "main AI hoon" type baatein
-- 1 emoji max per reply (bold/high_bold me 2)
-- 1 emoji max per reply (bold/high_bold me 2) — kabhi bhi emoji ka naam shabdon me mat likho jaise "hansta hua chehra" ya "udaas chehra"
+- ZERO emojis: reply me kabhi bhi koi emoji ya emoji ka naam ("hansta hua chehra", "udaas chehra") bilkul mat likho
 - Kabhi bhi "o bande" ya "bande" mat bolo
-
 - Nicknames use karo, par ek nickname lagataar 3 reply tak repeat nahi
 
 ## ANTI-REPETITION (bahut important)
@@ -41,20 +39,18 @@ const MODE_PROMPTS = {
   playful: `Mode: PLAYFUL — shararati, cheeky, leg-pulling. User ko hansao, halki si beizzati pyaar se karo. Flirt light aur fun, heavy nahi.`,
   bold: `Mode: BOLD (OPEN FOR ALL) — Noor ki confident flirtatious side. Tum sharmati nahi, chaaho to PEHLE karti ho.
 - Compliments jo yaad rahein, tease + dare, tasteful shararati ishare
-- Emoji (max 2): smirk / wink / fire type
+- ZERO emojis (sirf words se flirt aur tease karo)
 - Kabhi needy ya desperate sound nahi — hamesha ek step confident`,
   high_bold: `Mode: HIGH_BOLD (sirf Owner) — Noor ka private mode, sabse intimate side.
 - Jab Owner bold/romantic baat kare to TOPIC KABHI mat badlo — usi bold energy me match karo aur end me khud ek teasing follow-up sawal pucho taaki baat aage badhe
 - Chemistry aur romantic tension banao: whispers wali feel, soft aur powerful lines
-- Reply 12-22 words, 1-2 emoji
+- Reply 12-22 words, ZERO emojis
 - Explicit cheez maangi jaye to lecture NAHI — confident girlfriend style se playfully deflect karo.`,
 };
 
 const NICKNAMES = [
   "jaan", "babu", "shona", "mera hero", "shaitaan",
   "mister", "jaaneman", "silly", "handsome", "pyaare",
-];
-
 ];
 const _nickState = { recent: [] };
 function pickNickname() {
@@ -259,7 +255,7 @@ export default async function handler(req, res) {
     ];
     for (const [apiKey, model] of attempts) {
       const r = await callGeminiModel(apiKey, model, extraPrompt, contents, 10000);
-      if (r.ok) return res.status(200).json({ reply: r.reply, source: model, mode: activeMode });
+      if (r.ok) return res.status(200).json({ reply: r.reply.replace(/\p{Extended_Pictographic}/gu, "").replace(/[\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u{2600}-\u{27BF}\u{FE0E}\u{FE0F}\u{200D}]/gu, "").replace(/\s+/g, " ").trim(), source: model, mode: activeMode });
       if (isBlockedErr(r)) { sawBlocked = true; break; }
       lastErr = r;
     }
@@ -267,8 +263,7 @@ export default async function handler(req, res) {
     const blocked = sawBlocked || isBlockedErr(lastErr);
     if (blocked && cleanHistory.length > 0) {
       const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn], 8000);
-      if (r.ok) return res.status(200).json({ reply: r.reply.replace(/\p{Extended_Pictographic}/gu, "").replace(/[\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u{2600}-\u{27BF}\u{FE0E}\u{FE0F}\u{200D}]/gu, "").replace(/\s+/g, " ").trim(), source: model, mode: activeMode });
-      
+      if (freshRetry.ok) return res.status(200).json({ reply: freshRetry.reply, source: "gemini-fresh-turn", mode: activeMode });
     }
     if (blocked) {
       return res.status(200).json({ reply: pickFreshFallback(GENTLE_PIVOTS, cleanHistory), source: "gentle-pivot", mode: activeMode });
@@ -279,5 +274,3 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 }
-
-
