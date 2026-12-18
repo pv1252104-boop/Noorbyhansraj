@@ -258,8 +258,8 @@ export default async function handler(req, res) {
   const keys = getGeminiKeys();
 
   if (req.method === "GET") {
-    if (!keys.length) return res.status(200).json({ ok: false, keysCount: 0, error: "NO_KEYS" });
-    let test = await callGeminiModel(keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 5000, 40);
+        let test = await callGeminiModel(keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 9000, 40);
+    if (!test.ok) test = await callGeminiModel(keys[1] || keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 9000, 40);
     if (!test.ok) test = await callGeminiModel(keys[1] || keys[0], "gemini-3.5-flash", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 5000, 40);
     return res.status(200).json({ ok: test.ok, keysCount: keys.length, modes: Object.keys(MODE_PROMPTS), version: "v3", reply: test.reply || null, error: test.ok ? null : test.error });
   }
@@ -311,7 +311,7 @@ export default async function handler(req, res) {
       [k(0), "gemini-3.5-flash"],
     ];
     for (const [apiKey, model] of attempts) {
-      const r = await callGeminiModel(apiKey, model, extraPrompt, contents, 5500, maxTokens);
+            const r = await callGeminiModel(apiKey, model, extraPrompt, contents, 8000, maxTokens):
       if (r.ok) return res.status(200).json({ reply: r.reply, source: model, mode: activeMode });
       if (isBlockedErr(r)) { sawBlocked = true; break; }
       lastErr = r;
