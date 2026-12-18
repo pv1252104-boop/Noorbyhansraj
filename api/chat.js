@@ -267,7 +267,8 @@ export default async function handler(req, res) {
     const blocked = sawBlocked || isBlockedErr(lastErr);
     if (blocked && cleanHistory.length > 0) {
       const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn], 8000);
-      if (freshRetry.ok) return res.status(200).json({ reply: freshRetry.reply, source: "gemini-fresh-turn", mode: activeMode });
+      if (r.ok) return res.status(200).json({ reply: r.reply.replace(/\p{Extended_Pictographic}/gu, "").replace(/[\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u{2600}-\u{27BF}\u{FE0E}\u{FE0F}\u{200D}]/gu, "").replace(/\s+/g, " ").trim(), source: model, mode: activeMode });
+      
     }
     if (blocked) {
       return res.status(200).json({ reply: pickFreshFallback(GENTLE_PIVOTS, cleanHistory), source: "gentle-pivot", mode: activeMode });
