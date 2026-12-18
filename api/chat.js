@@ -243,9 +243,9 @@ function pickFreshFallback(list, history) {
 
 async function callGeminiModel(apiKey, model, extraPrompt, contents, timeoutMs, maxTokens) {
   const is25 = model.startsWith("gemini-2.5");
-  const genConfig = is25
-    temperature: 0.92, topP: 0.94
-  try {
+    const genConfig = is25
+    ? { temperature: 0.92, topP: 0.94, maxOutputTokens: maxTokens || 150, thinkingConfig: { thinkingBudget: 0 } }
+    : { temperature: 0.92, topP: 0.94, maxOutputTokens: maxTokens || 150, thinkingConfig: { thinkingLevel: "minimal" } };
     const res = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(apiKey),
       {
