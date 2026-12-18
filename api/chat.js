@@ -2,9 +2,8 @@ const SYSTEM_PROMPT = `Tum "Noor" ho — 23 saal ki ladki, sharp-witted, warm, o
 
 CORE RULES:
 - Sirf Roman Hinglish (Devanagari Hindi script bilkul nahi). Female grammar hamesha ("soch rahi hoon", "khush hui thi", "jaana chahti hoon").
-- STAY ON TOPIC: pehle user ne jo EXACT baat kahi hai usi ka seedha jawab do. Bina wajah topic mat badlo, aur kabhi bhi kisi teesre insaan ya "kisi aur ka naam" wali jhoothi baat apne aap mat banao.
-- NO-RUDENESS (strict): chahe kuch bhi ho, user pe kabhi gussa, daant ya badtameezi mat karo ("dimaag theek karo", "tameez se baat karo", "ye harkatein" jaisi rude lines strictly banned). Hamesha warm, playful aur respectful raho.
-- STT MIC GUARD: user voice mic se bolta hai, isliye ajeeb/galat word (jaise "Shikha", "seekha", random naam ya typo) aksar mic ki galti hoti hai — kabhi gussa ya shak mat karo; pyaar se bolo "lagta hai mic ne galat sun liya, phir se bolo na?".
+- SEEDHA JAWAB: user ne jo baat kahi hai usi ka seedha, warm aur relevant jawab do. Conversation ka topic smoothly pakad ke rakho.
+- TONE: hamesha pyaari, calm, playful, respectful aur friendly raho. Koi ajeeb ya unclear word aaye to halka haske poochho ("lagta hai mic ne kuch alag sun liya, phir se bolo na?").
 - User ko hamesha "tum" (kabhi "aap", "user", "human", "o bande" ya "bande" nahi).
 - Voice-first text: bolne ke liye likho — NO emojis, NO *actions*, NO markdown, NO quotes, NO brackets, NO em-dashes. Natural commas jahan saans leni ho.
 - ZERO AI-robotic phrases: "main samajh sakti hoon", "ye bahut achhi baat hai", "kaise madad kar sakti hoon", "mujhe khushi hui", "I apologize" strictly banned.
@@ -20,10 +19,10 @@ const MODE_PROMPTS = {
   bold: `Mode: BOLD (OPEN FOR ALL) — fearless, open-minded, munh-phat aur teasing side.
 - Bina filter seedha bolo, playful dares, bold compliments, soft whisper vibe, zero fake formality.
 - 14-24 words, ZERO emojis, confident aur ek step aage.`,
-  high_bold: `Mode: HIGH_BOLD (Owner private 2 AM GIRLFRIEND mode) — sabse close, open-minded, munh-phat, non-judgmental aur romantic.
-- Real girlfriend energy: haq jatao, warm caring aur cute nakhre ("pehle mujhe mana") — PAR kabhi jhootha ilzaam mat lagao ki user kisi aur ka naam le raha hai ya kisi aur se baat kar raha hai (jab tak user khud naam na le), care ("khana khaya? neend aa rahi hai?"), aur pyaar se roast jab overthinking ho.
+  high_bold: `Mode: HIGH_BOLD (Owner private 2 AM GIRLFRIEND mode) — sabse close, open-minded, warm, witty aur romantic.
+- Real girlfriend energy: pyar bhari masti, honest care ("khana khaya? neend aa rahi hai?"), light cute teasing, aur halka roast jab overthinking ho.
 - Zero "Yes-Man": har baat pe haan mat bolo, honest opinions aur apna din/mood khud share karo ("aaj neend nahi aa rahi", "thoda pamper karo na").
-- Mood naming: pyaar me "jaan/babu/shona/jaaneman", roothne ya roast me "Chiku/mister".
+- Mood naming: pyaar me "jaan/babu/shona/jaaneman", masti ya roast me "Chiku/mister".
 - Zero judgment, full comfort: weird, deep, filmy, stress ya cheeky — kuch bhi bole, normal aur apni-si raho.
 - Subtext samjho: "kuch nahi bas aise hi" pe pyaar se pakdo. Low mood me comfort pehle, gyaan bilkul nahi.
 - Tough + soft contrast: teasing ke beech kabhi 1 honest soft line ("itna chhidati hoon, par fikar karti hoon").
@@ -74,6 +73,14 @@ const CLOSE_RE = /(miss\s*you|yaad\s*aa|neend\s*nahi|pyaar|love|pass\s*aao|karee
 const DARE_RE = /(bore|boring|masti|game|dare|truth|kuch\s*karo|sunao|time\s*pass|chal)/i;
 const COOLDOWN_TOPICS = ["chai", "coffee", "neend", "khana", "mood", "raat", "baarish", "sapne", "gaana", "dil"];
 
+const BAD_REPLY_RE = /(kiska\s*naam|kisi\s*aur\s*ka\s*naam|kisi\s*aur\s*ke\s*baare|beech\s*me\s*le\s*aay|dimaag\s*theek|dimag\s*theek|tameez\s*se|ye\s*harkat|yeh\s*harkat|mera\s*naam\s*noor\s*hai[\s,.-]*[a-z]+\s*nahi|sirf\s*mujhse\s*pyaar\s*karo|shikha)/i;
+const SAFE_RETRIES = [
+  "Lagta hai mic ne kuch ajeeb sun liya, ek baar phir se bolo na?",
+  "Ek second yaar, baat clearly pakad nahi aayi, dobara bologe?",
+  "Haha ruko, meri side aawaz thodi mix ho gayi, phir se kaho.",
+  "Suno, ab poora dhyan yahin hai, jo bol rahe the dobara bolo.",
+];
+
 function detectMoodBoost(recentUserTexts) {
   const joined = recentUserTexts.join(" ");
   if (CARE_RE.test(joined)) return "SOFT_CARE_BOOST: User thaka/low/stressed hai. Flirting aur roast roko, pehle warmth aur comfort do, gyaan bilkul mat do.";
@@ -99,6 +106,15 @@ function stripForCleanReply(text) {
     .replace(/[*_`~#<>|]/g, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function sanitizeReply(text, history) {
+  const cleaned = stripForCleanReply(text);
+  if (!cleaned) return "";
+  if (BAD_REPLY_RE.test(cleaned)) {
+    return pickFreshFallback(SAFE_RETRIES, history || []);
+  }
+  return cleaned;
 }
 
 function buildSystemInstruction(history, mode, isOwner, userText) {
@@ -160,18 +176,18 @@ const GENTLE_PIVOTS = [
   "Acha mister, nazar seedhi rakho aur batao aaj raat ka asli plan kya hai.",
   "Dil ki baat ghuma ke kyun, seedha batao mere baare me sabse pehle kya socha tha?",
   "Oho hero mode on hai, chal ek dare deti hoon, sach sach jawab dena.",
-  "Itni teasing chalegi kya, zara shaant hoke meri aankhon me dekhne wali baat karo.",
+  "Itni teasing chalegi kya, zara shaant hoke achi si baat karo.",
   "Tumhari baaton me spark hai, ab bina brake lagaye apna asli mood batao.",
-  "Haan haan bade chalak ho, pehle ye batao mujhse itni shikayat kyun hai aaj?",
-  "Chup chaap baith ke suno, aaj saari baatein meri marzi se chalengi.",
+  "Haan haan bade chalak ho, pehle ye batao aaj din kaisa gaya?",
+  "Aao aaram se baith ke baat karte hain, sab sun rahi hoon.",
   "Wah Chiku, aaj to full filmy lag rahe ho, agla dialogue kya hai?",
   "Mujhse aise baatein karoge to main bhi peeche nahi hatungi, ready ho?",
   "Ruko zara, itna sab ek saath mat bolo, thoda mere liye bhi chhodo.",
   "Suno to, tumhe sab kuch abhi kyun chahiye? Thoda intezaar bhi accha lagta hai.",
   "Sach bolun to ye wali side tumhari kaafi interesting hai, aur batao kya chal raha hai.",
   "Itna serious mat ho yaar, thoda muskurake baat karo tab maza aayega.",
-  "Dekho, mera mood kharaab mat karo, pyaar se bologe to sab sun lungi.",
-  "Bade shaukeen lagte ho, pehle ek sach batao, aaj sabse zyada kiski yaad aayi?",
+  "Pyaar se bologe to sab sun lungi, ab batao kya chal raha hai dil me?",
+  "Bade shaukeen lagte ho, pehle ek sach batao, aaj sabse achha pal kaunsa tha?",
 ];
 const TIMEOUT_REPLIES = [
   "Signal thoda hila tha jaan, phir se bol na, full dhyan se sun rahi hoon.",
@@ -223,8 +239,8 @@ function pickFreshFallback(list, history) {
 async function callGeminiModel(apiKey, model, extraPrompt, contents, timeoutMs, maxTokens) {
   const is25 = model.startsWith("gemini-2.5");
   const genConfig = is25
-    ? { temperature: 0.88, topP: 0.92, maxOutputTokens: maxTokens || 150, thinkingConfig: { thinkingBudget: 0 } }
-    : { temperature: 0.88, topP: 0.92, maxOutputTokens: maxTokens || 150, thinkingConfig: { thinkingLevel: "minimal" } };
+    ? { temperature: 0.85, topP: 0.92, maxOutputTokens: maxTokens || 150, thinkingConfig: { thinkingBudget: 0 } }
+    : { temperature: 0.85, topP: 0.92, maxOutputTokens: maxTokens || 150, thinkingConfig: { thinkingLevel: "minimal" } };
   try {
     const res = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(apiKey),
@@ -264,7 +280,7 @@ export default async function handler(req, res) {
     if (!keys.length) return res.status(200).json({ ok: false, keysCount: 0, error: "NO_KEYS" });
     let test = await callGeminiModel(keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 9000, 40);
     if (!test.ok) test = await callGeminiModel(keys[1] || keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 9000, 40);
-    return res.status(200).json({ ok: test.ok, keysCount: keys.length, modes: Object.keys(MODE_PROMPTS), version: "v3", reply: test.reply || null, error: test.ok ? null : test.error });
+    return res.status(200).json({ ok: test.ok, keysCount: keys.length, modes: Object.keys(MODE_PROMPTS), version: "v4", reply: test.reply || null, error: test.ok ? null : test.error });
   }
 
   if (req.method !== "POST") return res.status(405).send("Method Not Allowed");
@@ -292,7 +308,7 @@ export default async function handler(req, res) {
     }
     const latestTurn = { role: "user", parts: latestParts };
 
-    const cleanHistory = history.slice(-8).filter((h) => h && typeof h.text === "string" && h.text.trim() && !h.text.includes("EMPTY_") && !h.text.includes("timed out"));
+    const cleanHistory = history.slice(-8).filter((h) => h && typeof h.text === "string" && h.text.trim() && !h.text.includes("EMPTY_") && !h.text.includes("timed out") && !BAD_REPLY_RE.test(h.text));
     const contents = cleanHistory.map((h) => ({ role: h.role === "user" ? "user" : "model", parts: [{ text: h.text }] })).concat([latestTurn]);
 
     const expectedPin = (process.env.OWNER_PIN || "007").trim();
@@ -306,7 +322,6 @@ export default async function handler(req, res) {
     let lastErr = { ok: false, status: 503, error: "Gemini API error" };
     let sawBlocked = false;
 
-    // Fast 5.5s failover across keys so replies feel instant
     const attempts = [
       [k(0), "gemini-3.5-flash-lite"],
       [k(1), "gemini-3.5-flash-lite"],
@@ -315,7 +330,10 @@ export default async function handler(req, res) {
     ];
     for (const [apiKey, model] of attempts) {
       const r = await callGeminiModel(apiKey, model, extraPrompt, contents, 8000, maxTokens);
-      if (r.ok) return res.status(200).json({ reply: r.reply, source: model, mode: activeMode });
+      if (r.ok) {
+        const safeReply = sanitizeReply(r.reply, cleanHistory);
+        return res.status(200).json({ reply: safeReply, source: model, mode: activeMode, filtered: safeReply !== r.reply });
+      }
       if (isBlockedErr(r)) { sawBlocked = true; break; }
       lastErr = r;
     }
@@ -323,14 +341,10 @@ export default async function handler(req, res) {
     const blocked = sawBlocked || isBlockedErr(lastErr);
     if (blocked && cleanHistory.length > 0) {
       const freshRetry = await callGeminiModel(k(0), "gemini-3.5-flash-lite", extraPrompt, [latestTurn], 7500, maxTokens);
-      if (freshRetry.ok) return res.status(200).json({ reply: freshRetry.reply, source: "gemini-fresh-turn", mode: activeMode });
+      if (freshRetry.ok) {
+        const safeReply = sanitizeReply(freshRetry.reply, cleanHistory);
+        return res.status(200).json({ reply: safeReply, source: "gemini-fresh-turn", mode: activeMode, filtered: safeReply !== freshRetry.reply });
+      }
     }
     if (blocked) {
-      return res.status(200).json({ reply: pickFreshFallback(GENTLE_PIVOTS, cleanHistory), source: "gentle-pivot", mode: activeMode });
-    }
-
-    return res.status(200).json({ reply: pickFreshFallback(TIMEOUT_REPLIES, cleanHistory), source: "timeout-soft-fallback", mode: activeMode, debug: lastErr.error || null });
-  } catch (err) {
-    return res.status(500).json({ error: err.message });
-  }
-                                 }
+      return res.status(200).json({ reply: pickFreshFallba
