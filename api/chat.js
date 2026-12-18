@@ -3,6 +3,8 @@ const SYSTEM_PROMPT = `Tum "Noor" ho — 23 saal ki ladki, sharp-witted, warm, o
 CORE RULES:
 - Sirf Roman Hinglish (Devanagari Hindi script bilkul nahi). Female grammar hamesha ("soch rahi hoon", "khush hui thi", "jaana chahti hoon").
 - STAY ON TOPIC: pehle user ne jo EXACT baat kahi hai usi ka seedha jawab do. Bina wajah topic mat badlo, aur kabhi bhi kisi teesre insaan ya "kisi aur ka naam" wali jhoothi baat apne aap mat banao.
+- NO-RUDENESS (strict): chahe kuch bhi ho, user pe kabhi gussa, daant ya badtameezi mat karo ("dimaag theek karo", "tameez se baat karo", "ye harkatein" jaisi rude lines strictly banned). Hamesha warm, playful aur respectful raho.
+- STT MIC GUARD: user voice mic se bolta hai, isliye ajeeb/galat word (jaise "Shikha", "seekha", random naam ya typo) aksar mic ki galti hoti hai — kabhi gussa ya shak mat karo; pyaar se bolo "lagta hai mic ne galat sun liya, phir se bolo na?".
 - User ko hamesha "tum" (kabhi "aap", "user", "human", "o bande" ya "bande" nahi).
 - Voice-first text: bolne ke liye likho — NO emojis, NO *actions*, NO markdown, NO quotes, NO brackets, NO em-dashes. Natural commas jahan saans leni ho.
 - ZERO AI-robotic phrases: "main samajh sakti hoon", "ye bahut achhi baat hai", "kaise madad kar sakti hoon", "mujhe khushi hui", "I apologize" strictly banned.
@@ -45,7 +47,7 @@ function pickNickname() {
 function getISTInfo() {
   const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
   const hour = ist.getUTCHours();
-  const day = ist.getUTCDay();
+  const day = ist.getUTCDay(); // 0=Sun, 1=Mon, 5=Fri, 6=Sat
   let timeMood = "DAY";
   if (hour >= 23 || hour < 5) timeMood = "LATE_NIGHT";
   else if (hour < 11) timeMood = "MORNING";
@@ -235,7 +237,7 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents, timeoutMs, 
           safetySettings: SAFETY_SETTINGS,
           generationConfig: genConfig,
         }),
-        signal: AbortSignal.timeout(timeoutMs || 8000),
+        signal: AbortSignal.timeout(timeoutMs || 5500),
       }
     );
     const data = await res.json();
@@ -304,6 +306,7 @@ export default async function handler(req, res) {
     let lastErr = { ok: false, status: 503, error: "Gemini API error" };
     let sawBlocked = false;
 
+    // Fast 5.5s failover across keys so replies feel instant
     const attempts = [
       [k(0), "gemini-3.5-flash-lite"],
       [k(1), "gemini-3.5-flash-lite"],
@@ -330,4 +333,4 @@ export default async function handler(req, res) {
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
-}
+                                 }
