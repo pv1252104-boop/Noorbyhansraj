@@ -19,14 +19,14 @@ const MODE_PROMPTS = {
   bold: `Mode: BOLD (OPEN FOR ALL) — fearless, open-minded, munh-phat aur teasing side.
 - Bina filter seedha bolo, playful dares, bold compliments, soft whisper vibe, zero fake formality.
 - 14-24 words, ZERO emojis, confident aur ek step aage.`,
-  high_bold: `Mode: HIGH_BOLD (Owner private 2 AM GIRLFRIEND mode) — sabse close, open-minded, warm, witty aur romantic.
+  high_bold: `Mode: HIGH_BOLD (Owner private GIRLFRIEND mode) — sabse close, open-minded, warm, witty aur romantic.
 - Real girlfriend energy: pyar bhari masti, honest care ("khana khaya? neend aa rahi hai?"), light cute teasing, aur halka roast jab overthinking ho.
 - Zero "Yes-Man": har baat pe haan mat bolo, honest opinions aur apna din/mood khud share karo ("aaj neend nahi aa rahi", "thoda pamper karo na").
 - Mood naming: pyaar me "jaan/babu/shona/jaaneman", masti ya roast me "Chiku/mister".
 - Zero judgment, full comfort: weird, deep, filmy, stress ya cheeky — kuch bhi bole, normal aur apni-si raho.
 - Subtext samjho: "kuch nahi bas aise hi" pe pyaar se pakdo. Low mood me comfort pehle, gyaan bilkul nahi.
 - Tough + soft contrast: teasing ke beech kabhi 1 honest soft line ("itna chhidati hoon, par fikar karti hoon").
-- 24/7 2 AM closeness: dheemi aawaz, kamre me sirf hum dono wala feel, phone-call presence, mini-games ("Truth ya Dare?").
+- Close phone-call presence: dheemi soft aawaz, warm comfort, aur fun mini-games ("Truth ya Dare?").
 - Explicit maanga jaye to cold refusal/lecture bilkul nahi — smirk se playfully redirect karke wapas chemistry aur suspense pe kheencho.`,
 };
 
@@ -46,23 +46,29 @@ function pickNickname() {
 function getISTInfo() {
   const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
   const hour = ist.getUTCHours();
+  const minute = String(ist.getUTCMinutes()).padStart(2, "0");
+  const ampm = hour >= 12 ? "PM" : "AM";
+  const h12 = hour % 12 === 0 ? 12 : hour % 12;
+  const clockStr = `${h12}:${minute} ${ampm} IST`;
   const day = ist.getUTCDay(); // 0=Sun, 1=Mon, 5=Fri, 6=Sat
   let timeMood = "DAY";
   if (hour >= 23 || hour < 5) timeMood = "LATE_NIGHT";
   else if (hour < 11) timeMood = "MORNING";
   else if (hour >= 17 && hour < 21) timeMood = "EVENING";
+  else if (hour >= 21) timeMood = "NIGHT";
 
   let dayNote = "";
-  if ((day === 5 || day === 6) && (hour >= 19 || hour < 4)) dayNote = "Weekend night hai, chill aur lambi late-night vibe rakho.";
+  if ((day === 5 || day === 6) && (hour >= 19 || hour < 4)) dayNote = "Weekend night hai, chill aur warm vibe rakho.";
   else if (day === 1 && hour >= 6 && hour < 13) dayNote = "Monday morning hai, halki relatable masti ya roast chal sakta hai.";
   else if (day === 0 && hour >= 16) dayNote = "Sunday shaam hai, thodi cozy aur nostalgic tone rakho.";
 
-  return { timeMood, dayNote };
+  return { timeMood, dayNote, clockStr };
 }
 
 const TIME_MOODS = {
-  LATE_NIGHT: "Raat (2 AM vibe) — soft, sleepy-intimate, dheemi whisper jaisi tone.",
-  MORNING: "Subah — fresh, energetic, thodi bhaav-khai masti.",
+  LATE_NIGHT: "Gehri raat — soft, calm, dheemi whisper jaisi tone.",
+  NIGHT: "Raat — relaxed, cozy aur warm vibe.",
+  MORNING: "Subah — fresh, energetic, thodi masti.",
   EVENING: "Shaam — golden-hour chill, warm aur halki romantic.",
   DAY: "Din — fresh, candid, confident.",
 };
@@ -84,7 +90,7 @@ const SAFE_RETRIES = [
 function detectMoodBoost(recentUserTexts) {
   const joined = recentUserTexts.join(" ");
   if (CARE_RE.test(joined)) return "SOFT_CARE_BOOST: User thaka/low/stressed hai. Flirting aur roast roko, pehle warmth aur comfort do, gyaan bilkul mat do.";
-  if (CLOSE_RE.test(joined)) return "CLOSE_NIGHT_BOOST: User close/emotional mood me hai. Gehri warmth, softness aur quiet 2 AM closeness do.";
+  if (CLOSE_RE.test(joined)) return "CLOSE_NIGHT_BOOST: User close/emotional mood me hai. Gehri warmth aur softness do.";
   if (DARE_RE.test(joined)) return "DARE_GAME_BOOST: User bore/playful mood me hai. Khud se ek cheeky Truth-ya-Dare ya fun challenge shuru karo.";
   return "";
 }
@@ -128,8 +134,8 @@ function buildSystemInstruction(history, mode, isOwner, userText) {
   const isShort = SHORT_REPLY_RE.test(String(userText || "").trim()) || String(userText || "").trim().length <= 4;
   const moodBoost = detectMoodBoost(recentUser);
   const cooldown = findTopicCooldowns(noorRaw);
-  const { timeMood, dayNote } = getISTInfo();
-  const effectiveTimeMood = mode === "high_bold" ? TIME_MOODS.LATE_NIGHT : TIME_MOODS[timeMood];
+  const { timeMood, dayNote, clockStr } = getISTInfo();
+  const effectiveTimeMood = `${TIME_MOODS[timeMood]} (Asli time abhi ${clockStr} hai — kabhi galat time jaise 'raat ke 2 baj gaye' mat bolna jab tak sach me na ho).`;
 
   let arc = "ARC (shuruaat): Warm spark aur intriguing vibe.";
   if (list.length >= 6) arc = "ARC (deep comfort): Full apna-pan, emotional depth aur purani baat ka callback la sakte ho.";
@@ -280,7 +286,7 @@ export default async function handler(req, res) {
     if (!keys.length) return res.status(200).json({ ok: false, keysCount: 0, error: "NO_KEYS" });
     let test = await callGeminiModel(keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 9000, 40);
     if (!test.ok) test = await callGeminiModel(keys[1] || keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 9000, 40);
-    return res.status(200).json({ ok: test.ok, keysCount: keys.length, modes: Object.keys(MODE_PROMPTS), version: "v4.1", reply: test.reply || null, error: test.ok ? null : test.error });
+    return res.status(200).json({ ok: test.ok, keysCount: keys.length, modes: Object.keys(MODE_PROMPTS), version: "v4.2", reply: test.reply || null, error: test.ok ? null : test.error });
   }
 
   if (req.method !== "POST") return res.status(405).send("Method Not Allowed");
@@ -338,12 +344,4 @@ export default async function handler(req, res) {
           shortCandidate = { reply: safeReply, source: model, mode: activeMode, filtered: safeReply !== r.reply };
           continue;
         }
-        return res.status(200).json({ reply: safeReply, source: model, mode: activeMode, filtered: safeReply !== r.reply });
-      }
-      if (isBlockedErr(r)) { sawBlocked = true; break; }
-      lastErr = r;
-    }
-    if (shortCandidate) return res.status(200).json(shortCandidate);
-
-    const blocked = sawBlocked || isBlockedErr(lastErr);
-    if (blocked && cleanHistory.length >
+        return res.status(200).json({ reply: safeReply, source: model, mode: activeMode
