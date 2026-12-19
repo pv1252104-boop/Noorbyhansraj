@@ -16,11 +16,21 @@ const TTS_MODELS = [
   "gemini-3.8-flash-tts",
 ];
 
-// Short 90-second cooldowns instead of 60-minute lockout!
-let liveCooldownUntil = 0;
-let ttsCooldownUntil = 0;
+// Per-(model,key) short 12s cooldown so 1 hiccup on Key 1 NEVER locks out Keys 2-4 from Kore!
+const pairCooldown = new Map();
 let lastSource = "none";
 let lastLiveError = "none";
+
+function keyId(key) {
+  return String(key || "").slice(-6);
+}
+function isPairCooling(model, key) {
+  const until = pairCooldown.get(`${model}:${keyId(key)}`) || 0;
+  return Date.now() < until;
+}
+function coolPair(model, key, ms = 12000) {
+  pairCooldown.set(`${model}:${keyId(key)}`, Date.now() + ms);
+}
 
 function getGeminiKeys() {
   const raw = [
@@ -279,14 +289,18 @@ async function callGeminiLiveTts(apiKey, model, text, voice, stylePrompt, timeou
               finish(new Error(`${model}:NO_AUDIO_TIMEOUT@${stage}`));
             }
           }, Math.min(6500, Math.max(2500, timeoutMs - 2000)));
-          ws.send(
-            JSON.stringify({
-              clientContent: {
-                turns: [{ role: "user", parts: [{ text }] }],
-                turnComplete: true,
-              },
-            })
-          );
+          try {
+            ws.send(
+              JSON.stringify({
+                clientContent: {
+                  turns: [{ role: "user", parts: [{ text }] }],
+                  turnComplete: true,
+                },
+              })
+            );
+          } catch (sendErr) {
+            return finish(new Error(`${model}:SEND_CONTENT:${sendErr.message}`));
+          }
           return;
         }
 
@@ -345,42 +359,45 @@ async function callGeminiLiveTts(apiKey, model, text, voice, stylePrompt, timeou
   });
 }
 
-async function tryLiveModels(text, voice, keys, stylePrompt, maxBudgetMs = 19000) {
+async function tryLiveModels(text, voice, keys, stylePrompt, maxBudgetMs = 20000) {
   if (!keys.length) return { ok: false, error: "NO_KEYS" };
-  if (Date.now() < liveCooldownUntil) {
-    return { ok: false, error: "LIVE_SHORT_COOLDOWN" };
-  }
 
   const start = Math.floor(Math.random() * keys.length);
   let lastErr = "LIVE_FAIL";
-
   const deadline = Date.now() + maxBudgetMs;
-  for (const model of LIVE_MODELS) {
-    for (let i = 0; i < Math.min(2, keys.length); i++) {
-      const remaining = deadline - Date.now();
-      if (remaining < 3500) break;
-      const key = keys[(start + i) % keys.length];
-      try {
-        const data = await callGeminiLiveTts(key, model, text, voice, stylePrompt, Math.min(13000, remaining));
-        lastLiveError = "none";
-        lastSource = data.source;
-        return { ok: true, data };
-      } catch (e) {
-        lastErr = e?.message || lastErr;
-        lastLiveError = lastErr;
-        if (String(lastErr).includes("NO_WS_RUNTIME")) {
-          return { ok: false, error: lastErr };
-        }
-        // If this model errored after setup_ok or returned 1007/1008, skip straight to next model
-        if (String(lastErr).includes("CLOSE_1007") || String(lastErr).includes("CLOSE_1008")) {
-          break;
+
+  // Pass 1: try non-cooling (model, key) pairs across ALL keys
+  // Pass 2: if everything is cooling briefly, still retry once if budget remains
+  for (const ignoreCooldown of [false, true]) {
+    for (const model of LIVE_MODELS) {
+      for (let i = 0; i < keys.length; i++) {
+        const remaining = deadline - Date.now();
+        if (remaining < 3200) return { ok: false, error: lastErr };
+        const key = keys[(start + i) % keys.length];
+        if (!ignoreCooldown && isPairCooling(model, key)) continue;
+        try {
+          const data = await callGeminiLiveTts(key, model, text, voice, stylePrompt, Math.min(11500, remaining));
+          lastLiveError = "none";
+          lastSource = data.source;
+          return { ok: true, data };
+        } catch (e) {
+          lastErr = e?.message || lastErr;
+          lastLiveError = lastErr;
+          const low = String(lastErr).toLowerCase();
+          if (lastErr.includes("NO_WS_RUNTIME")) return { ok: false, error: lastErr };
+          // Only cool THIS specific (model, key) pair — never lock out the other 3 keys!
+          if (lastErr.includes("1011") || lastErr.includes("429") || low.includes("quota")) {
+            coolPair(model, key, 15000);
+          } else if (lastErr.includes("TIMEOUT")) {
+            coolPair(model, key, 8000);
+          }
+          if (lastErr.includes("CLOSE_1007") || lastErr.includes("CLOSE_1008")) {
+            coolPair(model, key, 60000);
+            break;
+          }
         }
       }
     }
-  }
-
-  if (String(lastErr).includes("1011") || String(lastErr).includes("429") || String(lastErr).toLowerCase().includes("quota")) {
-    liveCooldownUntil = Date.now() + 45 * 1000; // Very short 45s cooldown so Kore recovers fast!
   }
   return { ok: false, error: lastErr };
 }
@@ -430,34 +447,30 @@ async function callSingleGeminiTts(apiKey, model, text, voice, stylePrompt, time
   throw new Error(`${model}:${gRes.status}:${errMsg}`);
 }
 
-async function tryTtsModels(text, voice, keys, stylePrompt, maxBudgetMs = 4500) {
+async function tryTtsModels(text, voice, keys, stylePrompt, maxBudgetMs = 5500) {
   if (!keys.length) return { ok: false, error: "NO_KEYS" };
-  if (Date.now() < ttsCooldownUntil) {
-    return { ok: false, error: "TTS_SHORT_COOLDOWN" };
-  }
   const deadline = Date.now() + maxBudgetMs;
   const start = Math.floor(Math.random() * keys.length);
   let lastErr = "GEMINI_TTS_FAIL";
   for (const model of TTS_MODELS) {
     for (let i = 0; i < keys.length; i++) {
       const remaining = deadline - Date.now();
-      if (remaining < 1400) break;
+      if (remaining < 1400) return { ok: false, error: lastErr };
       const key = keys[(start + i) % keys.length];
+      if (isPairCooling(model, key)) continue;
       try {
         const data = await callSingleGeminiTts(key, model, text, voice, stylePrompt, Math.min(3500, remaining));
         return { ok: true, data };
       } catch (e) {
         lastErr = e?.message || lastErr;
         const low = String(lastErr).toLowerCase();
-        // Skip model immediately if timed out or model retired/not found (404)
+        if (lastErr.includes("429") || low.includes("quota")) coolPair(model, key, 20000);
         if (low.includes("abort") || low.includes("timeout") || lastErr.includes(":404:")) {
+          if (lastErr.includes(":404:")) coolPair(model, key, 120000);
           break;
         }
       }
     }
-  }
-  if (String(lastErr).includes("429") || String(lastErr).toLowerCase().includes("quota")) {
-    ttsCooldownUntil = Date.now() + 90 * 1000; // 90 sec instead of 60 min!
   }
   return { ok: false, error: lastErr };
 }
@@ -530,14 +543,14 @@ export default async function handler(req, res) {
     const wsOk = !!(await getWebSocketClass());
     const edge = await tryEdgeTts("Hello ji, kaise ho aaj?", style);
     return res.status(200).json({
-      version: "kore-live-v3",
+      version: "kore-live-v4",
       voice: "Kore (Gemini 2.5 Live Native Audio)",
       keysCount: keys.length,
       wsReady: wsOk,
-      liveReady: keys.length > 0 && wsOk && Date.now() >= liveCooldownUntil,
-      ttsReady: keys.length > 0 && Date.now() >= ttsCooldownUntil,
+      liveReady: keys.length > 0 && wsOk,
+      ttsReady: keys.length > 0,
       edgeOk: !!edge,
-      geminiOk: wsOk && keys.length > 0 && Date.now() >= liveCooldownUntil,
+      geminiOk: wsOk && keys.length > 0,
       lastSource,
       lastLiveError,
       source: wsOk && keys.length > 0 ? "live-kore-ready" : (edge ? edge.source : "FAILED"),
@@ -556,7 +569,7 @@ export default async function handler(req, res) {
     const totalDeadline = Date.now() + 26000;
 
     // 1. PRIMARY: Gemini 2.5 Native Audio Live WebSocket (Kore — 1M TPM free, practically unlimited!)
-    const live = await tryLiveModels(cleanText, style.voice, keys, style.prompt, 19000);
+    const live = await tryLiveModels(cleanText, style.voice, keys, style.prompt, 20000);
     if (live.ok) {
       res.setHeader("X-TTS-Source", live.data.source);
       return res.status(200).json(live.data);
