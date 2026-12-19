@@ -184,6 +184,8 @@ export default async function handler(req, res) {
       emotions: ["velvet", "whisper", "excited", "shout", "sad", "roast", "gussa"],
       keysCount: keys.length,
       ttsReady: keys.length > 0,
+      geminiOk: keys.length > 0,
+      edgeOk: false,
       strictVoiceLock: true,
       lastSource,
       lastError,
