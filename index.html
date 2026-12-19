@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html lang="hi">
+<html lang="en" translate="no" class="notranslate">
 <head>
   <meta charset="UTF-8" />
+  <meta name="google" content="notranslate" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#12081f" />
   <title>Noor — by Hansraj Verma</title>
@@ -1335,7 +1336,7 @@
         const res = await fetch('/api/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(18000),
+          signal: AbortSignal.timeout(30000),
           body: JSON.stringify({ text: speechText, mode: state.mode }),
         });
         const data = await res.json();
@@ -1363,7 +1364,7 @@
           setVisual('idle');
           if ((state.handsFree || state.inVideoCall) && !state.isProcessing) setTimeout(startListening, 450);
         };
-        watchdog = setTimeout(onDone, 18000);
+        watchdog = setTimeout(onDone, 30000);
 
         const fallbackDeviceVoice = () => {
           if (window.AndroidTTS && typeof window.AndroidTTS.speak === 'function') {
