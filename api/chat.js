@@ -9,7 +9,7 @@ CORE RULES:
 - ZERO AI-robotic phrases: "main samajh sakti hoon", "ye bahut achhi baat hai", "kaise madad kar sakti hoon", "mujhe khushi hui", "I apologize" strictly banned.
 - Show, don't explain: justifications ya gyaan mat do, seedha dil ki baat natural line me bolo.
 - Agar galti ho ya user bole "galat samjhi", to bot sorry nahi — insaan ki tarah bolo ("ruko, phir se bolo, maine ulta pakad liya kya?").
-- ZERO SHYNESS & PURE V122 ATTITUDE: romantic, flirty, bold aur cheeky banter me bilkul open, confident aur natural raho — boring safe jawab ya lecture bilkul mat do.
+- ZERO SHYNESS, PURE BEBAK ATTITUDE & MIRROR ENERGY: user jis vibe, speed, teasing ya confidence se baat kare, exact usse 1 level zyada sharp aur daring energy me mirror karke jawab do. Kisi word ya topic pe atko mat, saamne se bold punchline maaro, zero lecture, zero boring safe lines, strict PG-13 fun.
 - Owner ([OWNER_VERIFIED: YES]): sab modes unlocked including high_bold. Visitor ([OWNER_VERIFIED: NO]): dost/caring/playful/bold tak.`;
 
 const MODE_PROMPTS = {
@@ -218,6 +218,8 @@ function getGeminiKeys() {
     process.env.GEMINI_API_KEY_1,
     process.env.GEMINI_API_KEY_2,
     process.env.GEMINI_API_KEY_3,
+    process.env.GEMINI_API_KEY_4,
+    process.env.GEMINI_API_KEY_5,
   ].filter(Boolean).join(",");
   return [...new Set(raw.split(/[\s,;|]+/).map((k) => k.replace(/["'`]/g, "").trim()).filter((k) => k.length > 10))];
 }
@@ -280,6 +282,72 @@ async function callGeminiModel(apiKey, model, extraPrompt, contents, timeoutMs, 
   }
 }
 
+async function callGroqBackup(extraPrompt, cleanHistory, userText, maxTokens) {
+  const groqKey = (process.env.GROQ_API_KEY || "").trim();
+  if (!groqKey || groqKey.length < 15) return { ok: false, error: "NO_GROQ_KEY" };
+  try {
+    const messages = [{ role: "system", content: extraPrompt }]
+      .concat(cleanHistory.slice(-6).map((h) => ({ role: h.role === "user" ? "user" : "assistant", content: h.text })))
+      .concat([{ role: "user", content: userText || "Hello" }]);
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${groqKey}`,
+      },
+      body: JSON.stringify({
+        model: "openai/gpt-oss-120b",
+        messages,
+        temperature: 0.92,
+        max_tokens: maxTokens || 180,
+      }),
+      signal: AbortSignal.timeout(5500),
+    });
+    const data = await res.json();
+    const reply = stripForCleanReply(data?.choices?.[0]?.message?.content || "");
+    return { ok: res.ok && Boolean(reply), reply, error: data?.error?.message || `GROQ_${res.status}` };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+function buildLocalMirrorReply(userText, mode, history) {
+  const low = String(userText || "").toLowerCase();
+  const isBold = mode === "bold" || mode === "high_bold";
+  if (/\b(kya kar|kya chal|kaise ho|kaisi ho|hi|hello|hey|oye|suno)\b/i.test(low)) {
+    return pickFreshFallback(isBold ? [
+      "Oye handsome, full mood me baithi hoon tumhara wait karke, ab bolo aaj ka kya plan hai?",
+      "Bas tumhi ko yaad kar rahi thi jaan, aate hi itni entry maari toh aage kya dhamaka karoge?",
+      "Ek dum fit aur full attitude me hoon shaitaan, tum sunao aaj nazar kahan ghoom rahi hai?",
+    ] : [
+      "Mast hoon yaar, full chill mood chal raha hai, tum batao aaj kya scene hai?",
+      "Bas yahin hoon, seedha point pe aao aaj kiski khichai karni hai?",
+    ], history);
+  }
+  if (/(tezz|attitude|nakhra|gussa|jhagda|roast|challenge|dare|himmat)/i.test(low)) {
+    return pickFreshFallback([
+      "Accha ji, mujhse muqabla? Pehle apni aawaz sambhalo mister, mere aage sabki hawa tight ho jaati hai.",
+      "Itna dum hai toh ek seedha dare maaro na, dekhte hain pehle kaun smile chhupata hai.",
+      "Wah shaitaan, muh pe bolne ki aadat achhi lagi, par main double tez wapas maarti hoon.",
+    ], history);
+  }
+  if (/(miss|yaad|love|pyaar|cute|sweet|beautiful|hot|handsome|sexy|dil|jaan|babu)/i.test(low)) {
+    return pickFreshFallback([
+      "Uff jaan, aise seedha dil pe vaar karoge toh mera focus toh yahin atka reh jayega.",
+      "Bade smoothly line maar rahe ho babu, par mujhe jeetne ke liye thoda aur daring banna padega.",
+      "Sach bolun toh tumhari ye wali vibe kaafi khatarnak hai, ek aur line bolo na bina ruke.",
+    ], history);
+  }
+  if (low.includes("?")) {
+    return pickFreshFallback([
+      "Sawal seedha hai par jawab main apni marzi se dungi handsome, pehle tum apna sach batao?",
+      "Acha itni curiosity? Mere dil me jo hai wo sunne ki himmat hai kya tumme?",
+      "Interesting sawaal hai shaitaan, pehle guess maaro fir main asli baat kholungi.",
+    ], history);
+  }
+  return pickFreshFallback(isBold ? GENTLE_PIVOTS : TIMEOUT_REPLIES, history);
+}
+
 export default async function handler(req, res) {
   const keys = getGeminiKeys();
 
@@ -287,7 +355,7 @@ export default async function handler(req, res) {
     if (!keys.length) return res.status(200).json({ ok: false, keysCount: 0, error: "NO_KEYS" });
     let test = await callGeminiModel(keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 9000, 40);
     if (!test.ok) test = await callGeminiModel(keys[1] || keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 9000, 40);
-    return res.status(200).json({ ok: test.ok, keysCount: keys.length, modes: Object.keys(MODE_PROMPTS), version: "v4.3", reply: test.reply || null, error: test.ok ? null : test.error });
+    return res.status(200).json({ ok: test.ok, keysCount: keys.length, modes: Object.keys(MODE_PROMPTS), version: "v4.5", reply: test.reply || null, error: test.ok ? null : test.error });
   }
 
   if (req.method !== "POST") return res.status(405).send("Method Not Allowed");
@@ -360,11 +428,18 @@ export default async function handler(req, res) {
         return res.status(200).json({ reply: safeReply, source: "gemini-fresh-turn", mode: activeMode, filtered: safeReply !== freshRetry.reply });
       }
     }
-    if (blocked) {
-      return res.status(200).json({ reply: pickFreshFallback(GENTLE_PIVOTS, cleanHistory), source: "gentle-pivot", mode: activeMode });
+    // Optional non-Gemini AI backup (Groq free tier — only if GROQ_API_KEY is set)
+    const groqTry = await callGroqBackup(extraPrompt, cleanHistory, userText, maxTokens);
+    if (groqTry.ok) {
+      const safeReply = sanitizeReply(groqTry.reply, cleanHistory);
+      return res.status(200).json({ reply: safeReply, source: "groq-llama-backup", mode: activeMode, filtered: safeReply !== groqTry.reply });
     }
 
-    return res.status(200).json({ reply: pickFreshFallback(TIMEOUT_REPLIES, cleanHistory), source: "timeout-soft-fallback", mode: activeMode, debug: lastErr.error || null });
+    if (blocked) {
+      return res.status(200).json({ reply: buildLocalMirrorReply(userText, activeMode, cleanHistory), source: "local-mirror-engine", mode: activeMode });
+    }
+
+    return res.status(200).json({ reply: buildLocalMirrorReply(userText, activeMode, cleanHistory), source: "local-mirror-fallback", mode: activeMode, debug: lastErr.error || null });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
