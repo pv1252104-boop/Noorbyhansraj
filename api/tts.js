@@ -2,10 +2,11 @@ const EDGE_VOICE = "hi-IN-SwaraNeural";
 const EDGE_HINDI_FALLBACK = "en-IN-NeerjaExpressiveNeural";
 const DEFAULT_VOICE = "Kore";
 
-// Live WebSocket models (practically unlimited free TPM vs tiny RPD on normal TTS)
+// Active Live WebSocket models (09-2025 retired Aug 2026; 3.1 is Zoya's exact model, 3.8-live is latest replacement)
 const LIVE_MODELS = [
-  "models/gemini-2.5-flash-native-audio-latest",
   "models/gemini-3.1-flash-live-preview",
+  "models/gemini-2.5-flash-native-audio-latest",
+  "models/gemini-3.8-live",
 ];
 
 // Normal TTS fallback models (2.5-preview-tts retired Nov 2026; 3.8/3.1 active)
@@ -145,8 +146,8 @@ async function getWebSocketClass() {
   }
 }
 
-// Tier 1: One-shot Gemini Live API WebSocket TTS (Zoya's exact Kore engine, 1M TPM free!)
-async function callGeminiLiveTts(apiKey, model, text, voice, stylePrompt, timeoutMs = 6000) {
+// Tier 1: One-shot Gemini Live API WebSocket TTS (Zoya's exact Kore engine, kore-live-v3)
+async function callGeminiLiveTts(apiKey, model, text, voice, stylePrompt, timeoutMs = 14000) {
   const WS = await getWebSocketClass();
   if (!WS) throw new Error("NO_WS_RUNTIME");
 
@@ -156,12 +157,32 @@ async function callGeminiLiveTts(apiKey, model, text, voice, stylePrompt, timeou
     let settled = false;
     let setupSent = false;
     let contentSent = false;
+    let stage = "connecting";
+    let idleTimer = null;
+    let setupTimer = null;
+    let firstAudioTimer = null;
     const pcmChunks = [];
+
+    const clearAllTimers = () => {
+      clearTimeout(timer);
+      if (idleTimer) clearTimeout(idleTimer);
+      if (setupTimer) clearTimeout(setupTimer);
+      if (firstAudioTimer) clearTimeout(firstAudioTimer);
+    };
+
+    const resolveAudio = () => {
+      const wavB64 = pcm24ToWavBase64(pcmChunks, 24000);
+      return finish(null, {
+        audio: wavB64,
+        mimeType: "audio/wav",
+        source: `live-${model.replace("models/", "")}:${voice.toLowerCase()}`,
+      });
+    };
 
     const finish = (err, val) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      clearAllTimers();
       try {
         if (ws && ws.readyState === 1) ws.close();
       } catch {}
@@ -169,8 +190,27 @@ async function callGeminiLiveTts(apiKey, model, text, voice, stylePrompt, timeou
       else resolve(val);
     };
 
+    const bumpIdleTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      // If Gemini stops sending audio chunks for 2.2s after sending real audio, finish cleanly!
+      idleTimer = setTimeout(() => {
+        if (!settled && pcmChunks.length >= 2) resolveAudio();
+      }, 2200);
+    };
+
     let ws;
-    const timer = setTimeout(() => finish(new Error(`${model}:LIVE_TIMEOUT`)), timeoutMs);
+    const timer = setTimeout(() => {
+      // Never throw away real Kore audio just because turnComplete was slow!
+      if (pcmChunks.length >= 2) return resolveAudio();
+      finish(new Error(`${model}:LIVE_TIMEOUT@${stage}_chunks:${pcmChunks.length}`));
+    }, timeoutMs);
+
+    // Fast-fail if handshake/setup hangs for >4.5s so we can rotate to next key/model quickly
+    setupTimer = setTimeout(() => {
+      if (!settled && !contentSent) {
+        finish(new Error(`${model}:SETUP_TIMEOUT@${stage}`));
+      }
+    }, Math.min(4500, timeoutMs - 1000));
 
     try {
       ws = new WS(wsUrl);
@@ -181,6 +221,7 @@ async function callGeminiLiveTts(apiKey, model, text, voice, stylePrompt, timeou
     const onOpen = () => {
       if (setupSent) return;
       setupSent = true;
+      stage = "setup_sent";
       const setupMsg = {
         setup: {
           model,
@@ -195,7 +236,7 @@ async function callGeminiLiveTts(apiKey, model, text, voice, stylePrompt, timeou
           systemInstruction: {
             parts: [
               {
-                text: `You are strictly a verbatim voice reader for an Indian girl named Noor. Read the exact Hindi/Hinglish line given by the user aloud in a ${stylePrompt}. Speak naturally, expressively, and human-like with zero robotic tone. CRITICAL: Do NOT reply to it, do NOT greet, do NOT add extra words, and do NOT explain anything—just speak the exact line.`,
+                text: `Read the user's exact Hindi/Hinglish text verbatim as Noor, a ${stylePrompt}. Natural human voice, zero robotic tone. Never reply, greet, or add words.`,
               },
             ],
           },
@@ -214,6 +255,7 @@ async function callGeminiLiveTts(apiKey, model, text, voice, stylePrompt, timeou
         if (typeof rawData === "string") str = rawData;
         else if (Buffer.isBuffer(rawData)) str = rawData.toString("utf8");
         else if (rawData instanceof ArrayBuffer) str = Buffer.from(rawData).toString("utf8");
+        else if (ArrayBuffer.isView(rawData)) str = Buffer.from(rawData.buffer, rawData.byteOffset, rawData.byteLength).toString("utf8");
         else if (rawData && typeof rawData.text === "function") str = await rawData.text();
         else if (rawData && rawData.data !== undefined) return handleRawMessage(rawData.data);
         else str = String(rawData);
@@ -226,6 +268,17 @@ async function callGeminiLiveTts(apiKey, model, text, voice, stylePrompt, timeou
 
         if (msg.setupComplete && !contentSent) {
           contentSent = true;
+          stage = "content_sent";
+          if (setupTimer) clearTimeout(setupTimer);
+          if (ws.readyState !== 1) {
+            return finish(new Error(`${model}:WS_NOT_OPEN@${stage}`));
+          }
+          // Fast-fail if server sends setupComplete but emits zero audio for 6.5s
+          firstAudioTimer = setTimeout(() => {
+            if (!settled && pcmChunks.length === 0) {
+              finish(new Error(`${model}:NO_AUDIO_TIMEOUT@${stage}`));
+            }
+          }, Math.min(6500, Math.max(2500, timeoutMs - 2000)));
           ws.send(
             JSON.stringify({
               clientContent: {
@@ -241,20 +294,20 @@ async function callGeminiLiveTts(apiKey, model, text, voice, stylePrompt, timeou
         if (sc?.modelTurn?.parts) {
           for (const part of sc.modelTurn.parts) {
             const b64 = part?.inlineData?.data;
-            if (b64) pcmChunks.push(Buffer.from(b64, "base64"));
+            if (b64) {
+              if (firstAudioTimer) { clearTimeout(firstAudioTimer); firstAudioTimer = null; }
+              pcmChunks.push(Buffer.from(b64, "base64"));
+              stage = `audio_chunks:${pcmChunks.length}`;
+              bumpIdleTimer();
+            }
           }
         }
 
-        if (sc?.turnComplete) {
+        if (sc?.turnComplete || sc?.generationComplete) {
           if (!pcmChunks.length) {
             return finish(new Error(`${model}:EMPTY_AUDIO`));
           }
-          const wavB64 = pcm24ToWavBase64(pcmChunks, 24000);
-          return finish(null, {
-            audio: wavB64,
-            mimeType: "audio/wav",
-            source: `live-${model.replace("models/", "")}:${voice.toLowerCase()}`,
-          });
+          return resolveAudio();
         }
       } catch (e) {
         finish(new Error(`${model}:PARSE:${e.message}`));
@@ -262,23 +315,17 @@ async function callGeminiLiveTts(apiKey, model, text, voice, stylePrompt, timeou
     };
 
     const onError = (err) => {
+      if (pcmChunks.length >= 2) return resolveAudio();
       const m = (err && (err.message || err.type)) || "WS_ERROR";
-      finish(new Error(`${model}:WS_ERR:${m}`));
+      finish(new Error(`${model}:WS_ERR@${stage}:${m}`));
     };
 
     const onClose = (ev) => {
       if (!settled) {
-        if (pcmChunks.length > 0) {
-          const wavB64 = pcm24ToWavBase64(pcmChunks, 24000);
-          return finish(null, {
-            audio: wavB64,
-            mimeType: "audio/wav",
-            source: `live-${model.replace("models/", "")}:${voice.toLowerCase()}`,
-          });
-        }
+        if (pcmChunks.length > 0) return resolveAudio();
         const code = ev && ev.code ? ev.code : "closed";
         const reason = ev && ev.reason ? `:${ev.reason}` : "";
-        finish(new Error(`${model}:CLOSE_${code}${reason}`));
+        finish(new Error(`${model}:CLOSE_${code}@${stage}${reason}`));
       }
     };
 
@@ -298,7 +345,7 @@ async function callGeminiLiveTts(apiKey, model, text, voice, stylePrompt, timeou
   });
 }
 
-async function tryLiveModels(text, voice, keys, stylePrompt) {
+async function tryLiveModels(text, voice, keys, stylePrompt, maxBudgetMs = 19000) {
   if (!keys.length) return { ok: false, error: "NO_KEYS" };
   if (Date.now() < liveCooldownUntil) {
     return { ok: false, error: "LIVE_SHORT_COOLDOWN" };
@@ -307,14 +354,14 @@ async function tryLiveModels(text, voice, keys, stylePrompt) {
   const start = Math.floor(Math.random() * keys.length);
   let lastErr = "LIVE_FAIL";
 
-  const deadline = Date.now() + 8000;
+  const deadline = Date.now() + maxBudgetMs;
   for (const model of LIVE_MODELS) {
-    for (let i = 0; i < keys.length; i++) {
+    for (let i = 0; i < Math.min(2, keys.length); i++) {
       const remaining = deadline - Date.now();
-      if (remaining < 1800) break;
+      if (remaining < 3500) break;
       const key = keys[(start + i) % keys.length];
       try {
-        const data = await callGeminiLiveTts(key, model, text, voice, stylePrompt, Math.min(5000, remaining));
+        const data = await callGeminiLiveTts(key, model, text, voice, stylePrompt, Math.min(13000, remaining));
         lastLiveError = "none";
         lastSource = data.source;
         return { ok: true, data };
@@ -324,12 +371,16 @@ async function tryLiveModels(text, voice, keys, stylePrompt) {
         if (String(lastErr).includes("NO_WS_RUNTIME")) {
           return { ok: false, error: lastErr };
         }
+        // If this model errored after setup_ok or returned 1007/1008, skip straight to next model
+        if (String(lastErr).includes("CLOSE_1007") || String(lastErr).includes("CLOSE_1008")) {
+          break;
+        }
       }
     }
   }
 
   if (String(lastErr).includes("1011") || String(lastErr).includes("429") || String(lastErr).toLowerCase().includes("quota")) {
-    liveCooldownUntil = Date.now() + 90 * 1000; // Only 90 sec cooldown!
+    liveCooldownUntil = Date.now() + 45 * 1000; // Very short 45s cooldown so Kore recovers fast!
   }
   return { ok: false, error: lastErr };
 }
@@ -479,7 +530,7 @@ export default async function handler(req, res) {
     const wsOk = !!(await getWebSocketClass());
     const edge = await tryEdgeTts("Hello ji, kaise ho aaj?", style);
     return res.status(200).json({
-      version: "kore-live-v2",
+      version: "kore-live-v3",
       voice: "Kore (Gemini 2.5 Live Native Audio)",
       keysCount: keys.length,
       wsReady: wsOk,
@@ -502,16 +553,17 @@ export default async function handler(req, res) {
 
     const style = getVoiceStyle(body.mode);
 
-    const totalDeadline = Date.now() + 14500;
+    const totalDeadline = Date.now() + 26000;
 
     // 1. PRIMARY: Gemini 2.5 Native Audio Live WebSocket (Kore — 1M TPM free, practically unlimited!)
-    const live = await tryLiveModels(cleanText, style.voice, keys, style.prompt);
+    const live = await tryLiveModels(cleanText, style.voice, keys, style.prompt, 19000);
     if (live.ok) {
+      res.setHeader("X-TTS-Source", live.data.source);
       return res.status(200).json(live.data);
     }
 
     // 2. SECONDARY: Normal Gemini TTS fallback (Kore — 3.8-lite / 3.1 / 3.8, capped to fit inside 18s client abort)
-    const ttsBudget = Math.max(0, Math.min(4500, totalDeadline - Date.now() - 2500));
+    const ttsBudget = Math.max(0, Math.min(5000, totalDeadline - Date.now() - 2500));
     const primary = ttsBudget >= 1400
       ? await tryTtsModels(cleanText, style.voice, keys, style.prompt, ttsBudget)
       : { ok: false, error: "BUDGET_SKIP" };
