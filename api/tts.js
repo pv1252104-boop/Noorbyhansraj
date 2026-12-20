@@ -1,16 +1,22 @@
-// Noor Website & APK TTS API — v178 ANTI-429 LRU STRICT KORE + 7 EMOTIONS
+// Noor Website & APK TTS API — v181 4-MODEL TUNED KORE POOL (4x FREE QUOTA!)
 // Drop-in replacement for api/tts.js (updates BOTH Website and WebView APK automatically!)
-// Locked strictly to gemini-3.1-flash-tts-preview + Kore (ZERO Live/3.8/Edge/Swara voice switch!)
 //
-// Anti-429 Upgrades over v177:
-// 1. REMOVED 2x parallel hedge (cut daily quota burn by 50% instantly!)
-// 2. LRU + 20s per-project RPM-gap rotation (no more hammering 1 key until 429)
-// 3. Normalized Smart Cache (150 slots, <=120 chars, ignores case/punctuation)
-// 4. In-flight Request Deduplication (duplicate clicks share 1 single API call)
-// 5. Accurate RPM vs RPD detection + Retry-After parsing + max 5 tries/request
+// Model Priority (ALL strictly locked to prebuilt voice "Kore" — ZERO robotic/Edge/Swara/Sarvam!):
+//   #1 gemini-3.1-flash-tts-preview  (exact v154 velvet prompt, [bracket] cues)
+//   #2 gemini-3.8-flash-tts            (Kore + speech_metadata.style + <angle> cues — closest to 3.1!)
+//   #3 gemini-3.8-flash-lite-tts       (Kore + speech_metadata.style + <angle> cues — fast backup!)
+//   #4 gemini-2.5-flash-preview-tts    (exact v154 velvet prompt, [bracket] cues)
+//
+// Each model has its OWN independent free daily quota on Google AI Studio -> ~4x MORE daily replies!
+// Automatically returns to #1 (3.1) as soon as its quota resets at 1:30 PM IST.
 
 const DEFAULT_VOICE = "Kore";
-const TTS_MODELS = ["gemini-3.1-flash-tts-preview"];
+const TTS_MODELS = [
+  "gemini-3.1-flash-tts-preview",
+  "gemini-3.8-flash-tts",
+  "gemini-3.8-flash-lite-tts",
+  "gemini-2.5-flash-preview-tts",
+];
 
 const pairCooldown = new Map();
 const keyStats = new Map();
@@ -18,8 +24,8 @@ const inFlight = new Map();
 const audioCache = new Map();
 
 const MAX_CACHE = 220;
-const MIN_KEY_GAP_MS = 20000; // Gentle 20s gap (~3 RPM max per project) before reusing same key
-const MAX_TIMEOUT_TRIES = 3;  // Cap slow timeouts so we never hang; scan all healthy t1 keys for instant 429s
+const MIN_KEY_GAP_MS = 20000;
+const MAX_TIMEOUT_TRIES = 3;
 
 let lastSource = "none";
 let lastError = "none";
@@ -28,6 +34,10 @@ let lastLatencyMs = 0;
 let lastSuccessAt = "none";
 let cacheHits = 0;
 let dedupHits = 0;
+
+function isModel38(model) {
+  return /^gemini-3\.8-flash/i.test(String(model || ""));
+}
 
 function getKeyStat(id) {
   if (!keyStats.has(id)) {
@@ -45,6 +55,7 @@ function keyId(key) {
   }
   return (h >>> 0).toString(36) + "_" + s.slice(-6);
 }
+
 function isPairCooling(model, key) {
   const until = pairCooldown.get(`${model}:${keyId(key)}`) || 0;
   return Date.now() < until;
@@ -122,6 +133,18 @@ function getStylePrompt(emotion) {
   return "deep, velvety, low-and-husky young Indian female voice with warm close-mic presence, slow unhurried confident cadence, playful charming smirk, and steady low pitch throughout without raising pitch or sounding shrill.";
 }
 
+function convertTagsFor38(text) {
+  return String(text || "")
+    .replace(/\[(?:laughs?|soft laugh|giggles?|chuckle|snicker)\]/gi, "<laugh>")
+    .replace(/\[(?:sighs?|soft sigh|breath|deep breath|heavy breath|inhales?|exhales?|pant|phew)\]/gi, "<sigh>")
+    .replace(/\[gasp\]/gi, "<gasp>")
+    .replace(/\[short pause\]/gi, "<short pause>")
+    .replace(/\[long pause\]/gi, "<long pause>")
+    .replace(/\[(?:groan|tsk|yawn|whispers?)\]/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function cleanForSpeech(text) {
   return String(text || "")
     .replace(CTRL_TAG_RE, " ")
@@ -181,8 +204,47 @@ function pcm24ToWavBase64(pcmBuffers, sampleRate = 24000) {
   return Buffer.concat([header, pcmData]).toString("base64");
 }
 
-function buildTtsPrompt(text, stylePrompt) {
-  return `Perform this line in a ${stylePrompt} Perform every [bracketed] cue as a real natural sound instead of reading the tag aloud. Do not laugh or chuckle unless explicitly tagged: ${text}`;
+function buildPayload(model, text, stylePrompt) {
+  if (isModel38(model)) {
+    // Gemini 3.8 treats `text` as VERBATIM transcript -> put style in `speech_metadata.style` + <angle> vocal tags!
+    return {
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: convertTagsFor38(text),
+              speech_metadata: { style: stylePrompt },
+            },
+          ],
+        },
+      ],
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        speechConfig: {
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: DEFAULT_VOICE } },
+        },
+      },
+    };
+  }
+  // Gemini 3.1 / 2.5 exact v154 prompt inside text
+  return {
+    contents: [
+      {
+        parts: [
+          {
+            text: `Perform this line in a ${stylePrompt} Perform every [bracketed] cue as a real natural sound instead of reading the tag aloud. Do not laugh or chuckle unless explicitly tagged: ${text}`,
+          },
+        ],
+      },
+    ],
+    generationConfig: {
+      responseModalities: ["AUDIO"],
+      speechConfig: {
+        voiceConfig: { prebuiltVoiceConfig: { voiceName: DEFAULT_VOICE } },
+      },
+    },
+  };
 }
 
 function parseRetryMs(errMsg, retryAfterHeader = "") {
@@ -199,25 +261,41 @@ async function callSingleGeminiTts(apiKey, model, text, stylePrompt, emotion = "
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(new Error("TIMEOUT")), timeoutMs);
   try {
-    const gRes = await fetch(
+    let payload = buildPayload(model, text, stylePrompt);
+    let gRes = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: buildTtsPrompt(text, stylePrompt) }] }],
-          generationConfig: {
-            responseModalities: ["AUDIO"],
-            speechConfig: {
-              voiceConfig: { prebuiltVoiceConfig: { voiceName: DEFAULT_VOICE } },
-            },
-          },
-        }),
+        body: JSON.stringify(payload),
         signal: ac.signal,
       }
     );
-    const retryAfter = gRes.headers.get("retry-after") || "";
-    const data = await gRes.json().catch(() => ({}));
+    let retryAfter = gRes.headers.get("retry-after") || "";
+    let data = await gRes.json().catch(() => ({}));
+
+    // Safe fallback if a specific 3.8 endpoint rejects speech_metadata -> retry plain verbatim text (never speak style aloud!)
+    if (!gRes.ok && gRes.status === 400 && isModel38(model) && /speech_metadata/i.test(JSON.stringify(data))) {
+      payload = {
+        contents: [{ role: "user", parts: [{ text: convertTagsFor38(text) }] }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: DEFAULT_VOICE } } },
+        },
+      };
+      gRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: ac.signal,
+        }
+      );
+      retryAfter = gRes.headers.get("retry-after") || "";
+      data = await gRes.json().catch(() => ({}));
+    }
+
     const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
     if (gRes.ok && inline?.data) {
       const mime = inline.mimeType || "audio/L16;rate=24000";
@@ -234,11 +312,7 @@ async function callSingleGeminiTts(apiKey, model, text, stylePrompt, emotion = "
           source: `${model}:kore`,
         };
       }
-      return {
-        audio: inline.data,
-        mimeType: mime,
-        source: `${model}:kore`,
-      };
+      return { audio: inline.data, mimeType: mime, source: `${model}:kore` };
     }
     const errMsg = data?.error?.message || `HTTP_${gRes.status}`;
     const err = new Error(`${model}:${gRes.status}:${errMsg}`);
@@ -251,10 +325,10 @@ async function callSingleGeminiTts(apiKey, model, text, stylePrompt, emotion = "
 }
 
 function orderKeysLru(keys, model, nowMs) {
-  const t1Fresh = []; // healthy & idle >= MIN_KEY_GAP_MS
-  const t1Warm = [];  // healthy, used recently (< MIN_KEY_GAP_MS)
-  const t2 = [];      // timed-out / aborted (backoff)
-  const t3 = [];      // 429 / quota cooldown
+  const t1Fresh = [];
+  const t1Warm = [];
+  const t2 = [];
+  const t3 = [];
 
   for (let idx = 0; idx < keys.length; idx++) {
     const key = keys[idx];
@@ -268,15 +342,15 @@ function orderKeysLru(keys, model, nowMs) {
     else t1Warm.push(item);
   }
 
-  // Spread load evenly: least-recently-used healthy key goes FIRST (prevents burning 1 key to death)
   t1Fresh.sort((a, b) => (a.st.lastUsedAt - b.st.lastUsedAt) || (a.st.avgMs - b.st.avgMs));
-  t1Warm.sort((a, b) => (a.st.lastUsedAt - b.st.lastUsedAt));
+  t1Warm.sort((a, b) => a.st.lastUsedAt - b.st.lastUsedAt);
   t2.sort((a, b) => a.st.timeoutUntil - b.st.timeoutUntil);
   t3.sort((a, b) => a.st.coolUntil - b.st.coolUntil);
 
-  const alivePool = (t1Fresh.length + t1Warm.length) > 0
+  // Only scan non-cooled t1/t2 keys for this model; if ALL keys for this model are cooled, move immediately to NEXT Kore model!
+  const alivePool = (t1Fresh.length + t1Warm.length + t2.length) > 0
     ? [...t1Fresh, ...t1Warm, ...t2]
-    : [...t2, ...t3.slice(0, 2)];
+    : [];
   return {
     ordered: alivePool,
     t1Count: t1Fresh.length + t1Warm.length,
@@ -298,6 +372,10 @@ function classifyAndCool(model, item, err) {
     st.coolUntil = Date.now() + cd;
     st.quotaType = isDaily ? "RPD" : "RPM";
     coolPair(model, item.key, cd);
+  } else if (err?.status === 404 || msg.includes(":404:")) {
+    st.coolUntil = Date.now() + 21600000;
+    st.quotaType = "MODEL_404";
+    coolPair(model, item.key, 21600000);
   } else if (low.includes("timeout") || low.includes("aborted")) {
     st.timeoutUntil = Date.now() + Math.min(300000, 45000 * st.fails);
     st.quotaType = "TIMEOUT";
@@ -310,20 +388,23 @@ function classifyAndCool(model, item, err) {
 
 export default async function handler(req, res) {
   const keys = getGeminiKeys();
-  const model = TTS_MODELS[0];
 
   if (req.method === "GET") {
+    const perModelCooling = {};
+    for (const m of TTS_MODELS) perModelCooling[m] = getCoolingCount(m, keys);
     return res.status(200).json({
-      version: "v180-final-fast-find-lru-kore",
-      voice: "Kore (gemini-3.1-flash-tts-preview ONLY)",
+      version: "v181-4model-kore-tuned",
+      voice: "Kore ONLY (3.1 primary -> 3.8 -> 3.8-lite -> 2.5)",
+      models: TTS_MODELS,
       emotions: ["velvet", "whisper", "excited", "shout", "sad", "roast", "gussa"],
       keysCount: keys.length,
-      coolingCount: getCoolingCount(model, keys),
+      coolingCount: perModelCooling[TTS_MODELS[0]],
+      perModelCooling,
       ttsReady: keys.length > 0,
       geminiOk: keys.length > 0,
       edgeOk: false,
       strictVoiceLock: true,
-      hedgingEnabled: false, // 2x quota waste disabled!
+      hedgingEnabled: false,
       minKeyGapMs: MIN_KEY_GAP_MS,
       maxTimeoutTries: MAX_TIMEOUT_TRIES,
       lastSource,
@@ -338,9 +419,13 @@ export default async function handler(req, res) {
   }
 
   if (req.method !== "POST") return res.status(405).send("Method Not Allowed");
-  const reqStart = Date.now();
   try {
-    let body = {}; try { body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {}); } catch { return res.status(400).json({ error: "Invalid JSON body" }); }
+    let body = {};
+    try {
+      body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+    } catch {
+      return res.status(400).json({ error: "Invalid JSON body" });
+    }
     const rawText = String(body.text || "");
     const emotion = detectEmotion(rawText, body.mode);
     const cleanText = cleanForSpeech(rawText);
@@ -362,7 +447,6 @@ export default async function handler(req, res) {
       return res.status(200).json(hit);
     }
 
-    // Deduplicate simultaneous identical requests (never burn 2 keys for same line)
     if (inFlight.has(cacheKey)) {
       dedupHits += 1;
       const shared = await inFlight.get(cacheKey);
@@ -373,58 +457,64 @@ export default async function handler(req, res) {
 
     const stylePrompt = getStylePrompt(emotion);
     const workPromise = (async () => {
-      const { ordered, t1Count, t2Count, t3Count } = orderKeysLru(keys, model, Date.now());
       const deadline = Date.now() + 28000;
-      let errText = "ALL_KEYS_429";
-      let timeouts = 0;
+      let errText = "ALL_MODELS_KEYS_429";
 
-      // Sequential SINGLE-KEY calls (ZERO 2x parallel quota waste!)
-      // Scans ALL healthy t1 keys for instant 429s so we always find the live key on reply #1!
-      for (let i = 0; i < ordered.length; i++) {
-        if (timeouts >= MAX_TIMEOUT_TRIES) break;
-        const remaining = deadline - Date.now();
-        if (remaining < 2500) break;
-        const item = ordered[i];
-        const t0 = Date.now();
-        item.st.lastUsedAt = t0;
-        try {
-          const data = await callSingleGeminiTts(
-            item.key,
-            model,
-            cleanText,
-            stylePrompt,
-            emotion,
-            Math.min(14000, remaining)
-          );
-          const latencyMs = Date.now() - t0;
-          item.st.avgMs = Math.round(item.st.avgMs * 0.6 + latencyMs * 0.4);
-          item.st.fails = 0;
-          item.st.timeoutUntil = 0;
-          item.st.coolUntil = 0;
-          item.st.quotaType = "";
-          pairCooldown.delete(`${model}:${keyId(item.key)}`);
+      for (const model of TTS_MODELS) {
+        const remainingModel = deadline - Date.now();
+        if (remainingModel < 2500) break;
 
-          lastSource = data.source;
-          lastKeySlot = item.idx + 1;
-          lastLatencyMs = latencyMs;
-          lastSuccessAt = new Date().toISOString();
-          lastError = "none";
+        const { ordered, t1Count, t2Count, t3Count } = orderKeysLru(keys, model, Date.now());
+        if (!ordered.length) {
+          console.log(`[Noor TTS SKIP] model=${model} (all ${keys.length} keys cooling)`);
+          continue;
+        }
 
-          if (cleanText.length <= 220) {
-            if (audioCache.size >= MAX_CACHE) {
-              const firstKey = audioCache.keys().next().value;
-              audioCache.delete(firstKey);
+        let timeouts = 0;
+        for (let i = 0; i < ordered.length; i++) {
+          if (timeouts >= MAX_TIMEOUT_TRIES) break;
+          const remaining = deadline - Date.now();
+          if (remaining < 2500) break;
+          const item = ordered[i];
+          const t0 = Date.now();
+          item.st.lastUsedAt = t0;
+          try {
+            const data = await callSingleGeminiTts(
+              item.key,
+              model,
+              cleanText,
+              stylePrompt,
+              emotion,
+              Math.min(12000, remaining)
+            );
+            const latencyMs = Date.now() - t0;
+            item.st.avgMs = Math.round(item.st.avgMs * 0.6 + latencyMs * 0.4);
+            item.st.fails = 0;
+            item.st.timeoutUntil = 0;
+            item.st.coolUntil = 0;
+            item.st.quotaType = "";
+            pairCooldown.delete(`${model}:${keyId(item.key)}`);
+
+            lastSource = data.source;
+            lastKeySlot = item.idx + 1;
+            lastLatencyMs = latencyMs;
+            lastSuccessAt = new Date().toISOString();
+            lastError = "none";
+
+            if (cleanText.length <= 220) {
+              if (audioCache.size >= MAX_CACHE) audioCache.delete(audioCache.keys().next().value);
+              audioCache.set(cacheKey, data);
             }
-            audioCache.set(cacheKey, data);
+            console.log(`[Noor TTS OK] model=${model} key=#${item.idx + 1}/${keys.length} emotion=${emotion} ms=${latencyMs} t1=${t1Count}/t2=${t2Count}/t3=${t3Count}`);
+            return { data, item, model };
+          } catch (e) {
+            errText = String(e?.message || errText);
+            lastError = errText.slice(0, 180);
+            classifyAndCool(model, item, e);
+            if (item.st.quotaType === "TIMEOUT") timeouts++;
+            if (item.st.quotaType === "MODEL_404") break; // Move immediately to next Kore model
+            console.warn(`[Noor TTS FAIL] model=${model} key=#${item.idx + 1} type=${item.st.quotaType} err=${errText.slice(0, 100)}`);
           }
-          console.log(`[Noor TTS OK] key=#${item.idx + 1}/${keys.length} emotion=${emotion} ms=${latencyMs} t1=${t1Count}/t2=${t2Count}/t3=${t3Count}`);
-          return { data, item };
-        } catch (e) {
-          errText = String(e?.message || errText);
-          lastError = errText.slice(0, 180);
-          classifyAndCool(model, item, e);
-          if (item.st.quotaType === "TIMEOUT") timeouts++;
-          console.warn(`[Noor TTS FAIL] key=#${item.idx + 1} type=${item.st.quotaType} err=${errText.slice(0, 110)}`);
         }
       }
       const err = new Error(errText);
@@ -434,9 +524,10 @@ export default async function handler(req, res) {
 
     inFlight.set(cacheKey, workPromise);
     try {
-      const { data, item } = await workPromise;
+      const { data, item, model } = await workPromise;
       res.setHeader("X-TTS-Source", data.source);
       res.setHeader("X-Noor-Emotion", emotion);
+      res.setHeader("X-Noor-Model", model);
       res.setHeader("X-Noor-Key-Slot", String(item.idx + 1));
       return res.status(200).json(data);
     } finally {
@@ -446,18 +537,16 @@ export default async function handler(req, res) {
     lastError = String(err?.message || err).slice(0, 180);
     if (err?.isTimeout) {
       return res.status(504).json({
-        error: "STRICT_31_KORE_TIMEOUT: Gemini TTS took longer than limit (NO voice switch)",
+        error: "KORE_POOL_TIMEOUT: All Kore models timed out (NO robotic fallback)",
         detail: lastError.slice(0, 160),
         keysCount: keys.length,
-        coolingCount: getCoolingCount(model, keys),
       });
     }
     if (/429|quota/i.test(lastError)) {
       return res.status(429).json({
-        error: "STRICT_31_KORE_LOCK: Keys hit 429 quota (NO voice switch)",
+        error: "KORE_4MODEL_POOL_429: All 4 Kore models hit 429 quota (NO robotic fallback)",
         detail: lastError.slice(0, 160),
         keysCount: keys.length,
-        coolingCount: getCoolingCount(model, keys),
       });
     }
     return res.status(500).json({ error: lastError });
