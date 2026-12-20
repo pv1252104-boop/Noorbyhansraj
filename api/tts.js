@@ -17,7 +17,7 @@ const keyStats = new Map();
 const inFlight = new Map();
 const audioCache = new Map();
 
-const MAX_CACHE = 150;
+const MAX_CACHE = 220;
 const MIN_KEY_GAP_MS = 20000; // Gentle 20s gap (~3 RPM max per project) before reusing same key
 const MAX_TRIES_PER_REQ = 5;  // Prevent draining entire pool on a single outage/spike
 
@@ -311,7 +311,7 @@ export default async function handler(req, res) {
 
   if (req.method === "GET") {
     return res.status(200).json({
-      version: "v178.1-anti429-lru-kore-1m",
+      version: "v179-fast-cache-lru-kore",
       voice: "Kore (gemini-3.1-flash-tts-preview ONLY)",
       emotions: ["velvet", "whisper", "excited", "shout", "sad", "roast", "gussa"],
       keysCount: keys.length,
@@ -349,7 +349,7 @@ export default async function handler(req, res) {
     }
 
     const cacheKey = normalizeCacheKey(emotion, cleanText);
-    if (cleanText.length <= 120 && audioCache.has(cacheKey)) {
+    if (cleanText.length <= 220 && audioCache.has(cacheKey)) {
       cacheHits += 1;
       const hit = audioCache.get(cacheKey);
       audioCache.delete(cacheKey);
@@ -405,7 +405,7 @@ export default async function handler(req, res) {
           lastSuccessAt = new Date().toISOString();
           lastError = "none";
 
-          if (cleanText.length <= 120) {
+          if (cleanText.length <= 220) {
             if (audioCache.size >= MAX_CACHE) {
               const firstKey = audioCache.keys().next().value;
               audioCache.delete(firstKey);
