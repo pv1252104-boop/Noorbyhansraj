@@ -1271,12 +1271,12 @@
       if (ctx.state === 'suspended') {
         await Promise.race([
           ctx.resume(),
-          new Promise((_, rej) => setTimeout(() => rej(new Error('AudioContext resume timeout')), 500)),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('AudioContext resume timeout')), 1800)),
         ]);
       }
       const decoded = await Promise.race([
         ctx.decodeAudioData(arrayBuf.slice(0)),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('Audio decode timeout')), 2000)),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('Audio decode timeout')), 5000)),
       ]);
       const src = ctx.createBufferSource();
       src.buffer = decoded;
@@ -1341,7 +1341,7 @@
         });
         let data = await res.json().catch(() => ({}));
         if ((!res.ok || !data.audio) && (res.status === 429 || res.status >= 500)) {
-          await new Promise(r => setTimeout(r, 350));
+          await new Promise(r => setTimeout(r, 80));
           res = await fetch('/api/tts', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1366,19 +1366,24 @@
         }
         let finished = false;
         let watchdog = null;
+        let activeBlobUrl = null;
         const onDone = () => {
           if (finished) return;
           finished = true;
           if (watchdog) clearTimeout(watchdog);
+          if (activeBlobUrl) {
+            try { URL.revokeObjectURL(activeBlobUrl); } catch (e) {}
+            activeBlobUrl = null;
+          }
           state.isSpeaking = false;
           setVisual('idle');
           if ((state.handsFree || state.inVideoCall) && !state.isProcessing) setTimeout(startListening, 450);
         };
-        watchdog = setTimeout(onDone, 30000);
+        watchdog = setTimeout(onDone, 35000);
 
-        const fallbackDeviceVoice = () => {
+        const fallbackDeviceVoice = (reason) => {
           // STRICT VOICE LOCK: never switch to AndroidTTS or browser robotic voice
-          try { showToast('Voice lock active — retry karo'); } catch (e) {}
+          try { showToast('Audio play block: ' + String(reason || 'WebView').slice(0, 48)); } catch (e) {}
           return false;
         };
 
@@ -1386,22 +1391,25 @@
           await playWithAudioContext(finalBytes.buffer, onDone);
         } catch (ctxErr) {
           try {
-            const dataUrl = `data:${finalMime};base64,${bytesToBase64(finalBytes)}`;
-            const audio = new Audio(dataUrl);
+            activeBlobUrl = URL.createObjectURL(new Blob([finalBytes], { type: finalMime }));
+            const audio = new Audio(activeBlobUrl);
+            audio.preload = 'auto';
+            audio.playsInline = true;
             state.currentAudio = audio;
             audio.onended = onDone;
             audio.onerror = () => {
-              if (!fallbackDeviceVoice()) onDone();
+              if (!fallbackDeviceVoice(ctxErr && ctxErr.message || 'blob_err')) onDone();
             };
             await audio.play();
           } catch (playErr) {
-            if (!fallbackDeviceVoice()) throw playErr;
+            if (!fallbackDeviceVoice(playErr && playErr.message || ctxErr && ctxErr.message || 'play_err')) throw playErr;
           }
         }
       } catch (err) {
         // STRICT VOICE LOCK: NEVER fall back to AndroidTTS or browser speechSynthesis
-        console.warn('[Noor Voice Lock] /api/tts error:', err && err.message);
-        try { showToast('Kore voice busy hai — dubara bolo (voice change nahi ki)'); } catch (e) {}
+        const errShort = String((err && err.message) || 'ERR').slice(0, 56);
+        console.warn('[Noor Voice Lock] /api/tts error:', errShort);
+        try { showToast('Kore busy (' + errShort + ')'); } catch (e) {}
         state.isSpeaking = false;
         setVisual('idle');
         if ((state.handsFree || state.inVideoCall) && !state.isProcessing) setTimeout(startListening, 650);
