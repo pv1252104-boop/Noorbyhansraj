@@ -400,6 +400,8 @@ async function sbFetch(path, opts = {}, timeoutMs = 1200) {
 
 const _V185_EXPLAIN_RE = /(explain|detail|poora bata|pura bata|ek[-\s]*ek cheez|samjhao|samjha|vistar|step[-\s]*by[-\s]*step|purani baat|kya baat hui|resume|yahi se|yahin se|yaad hai|baad mein pooch)/i;
 const _V185_CHECKPOINT_RE = /(yaad rakhna|yaad rakh|yahin se shuru|yahi se shuru|baad mein poochunga|save kar|checkpoint|note kar lo|isse yaad)/i;
+const _V187_STYLE_RE = /(aise explain|is tarah explain|kahani ki tarah|story ki tarah|point wise|step by step|simple mein samjha|dheere dheere bata|line by line|ruk ruk ke)/i;
+function _v187IsStylePref(txt) { return _V187_STYLE_RE.test(String(txt || "")); }
 
 function _v185IsExplainMode(txt) {
   return _V185_EXPLAIN_RE.test(String(txt || ""));
@@ -450,7 +452,7 @@ async function loadSharedMemoryContext(isOwner, userText) {
   ]);
   const parts = [];
   if (_v185IsExplainMode(userText)) {
-    parts.push("FULL EXPLAIN MODE ACTIVE: Chiku ne poora detail maanga hai! Ab 1-2 line cap TOD do aur topic ya purani baat ko step-by-step, ek-ek detail ke saath crystal clear Roman Hinglish mein poora explain karo. Checkpoints aur shared DB history ko exact quote/summarize karo — kabhi guess ya jhooth mat bolo.");
+    parts.push("FULL EXPLAIN MODE ACTIVE: Chiku ne poora detail maanga hai! Ab 1-2 line cap TOD do aur topic ya purani baat ko poori story/step-by-step ek-ek detail ke saath crystal clear Roman Hinglish mein poora explain karo. Har sentence ko clean full-stop (.) pe khatam karo taaki app 2-2 second ruk ke poori baat aaraam se bol sake. Agar DB mein koi [EXPLAIN_STYLE] checkpoint hai to bilkul ussi style mein explain karo!");
   }
   if (Array.isArray(facts) && facts.length) {
     parts.push("SHARED FACTS (Supabase): " + facts.map((f) => `[${f.category}] ${f.content}`).join(" | "));
@@ -561,7 +563,7 @@ export default async function handler(req, res) {
           shortCandidate = { reply: safeReply, source: model, mode: activeMode, filtered: safeReply !== r.reply };
           continue;
         }
-        const _isCp = isOwner && _v185IsCheckpoint(userText);await Promise.race([Promise.all([saveTurnToSupabase(reqSource, dbChannelId, speaker, userText, safeReply),_isCp ? saveCheckpointToSupabase(reqSource, speaker, userText) : Promise.resolve(false)]),new Promise((r) => setTimeout(r, 850))]);
+        const _isCp = isOwner && _v185IsCheckpoint(userText);await Promise.race([Promise.all([saveTurnToSupabase(reqSource, dbChannelId, speaker, userText, safeReply),(_isCp || (isOwner && _v187IsStylePref(userText))) ? saveCheckpointToSupabase(reqSource, speaker, (_v187IsStylePref(userText) ? "[EXPLAIN_STYLE] " : "") + userText) : Promise.resolve(false)]),new Promise((r) => setTimeout(r, 850))]);
         return res.status(200).json({ reply: safeReply, source: model, mode: activeMode, filtered: safeReply !== r.reply, dbSynced: getSupabaseConfig().enabled });
       }
       if (isBlockedErr(r)) { sawBlocked = true; break; }
