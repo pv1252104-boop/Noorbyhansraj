@@ -1557,7 +1557,7 @@
           setTimeout(() => {
             try { if (typeof unlockAudioCtx === 'function') unlockAudioCtx(); } catch (e) {}
             processUserTurn(_tx);
-          }, 80);
+          }, 160);
         } else if (!state.isProcessing && !state.isSpeaking) {
           setVisual('idle');
         }
