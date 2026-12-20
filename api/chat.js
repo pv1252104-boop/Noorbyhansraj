@@ -252,8 +252,8 @@ function pickFreshFallback(list, history) {
 async function callGeminiModel(apiKey, model, extraPrompt, contents, timeoutMs, maxTokens) {
   const is25 = model.startsWith("gemini-2.5");
   const genConfig = is25
-    ? { temperature: 0.95, topP: 0.95, maxOutputTokens: maxTokens || 150, thinkingConfig: { thinkingBudget: 0 } }
-    : { temperature: 0.95, topP: 0.95, maxOutputTokens: maxTokens || 150, thinkingConfig: { thinkingLevel: "minimal" } };
+    ? { temperature: 0.95, topP: 0.95, maxOutputTokens: maxTokens || 220, thinkingConfig: { thinkingBudget: 0 } }
+    : { temperature: 0.95, topP: 0.95, maxOutputTokens: maxTokens || 220, thinkingConfig: { thinkingLevel: "minimal" } };
   try {
     const res = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(apiKey),
@@ -397,20 +397,61 @@ async function sbFetch(path, opts = {}, timeoutMs = 1200) {
   }
 }
 
+
+const _V185_EXPLAIN_RE = /(explain|detail|poora bata|pura bata|ek[-\s]*ek cheez|samjhao|samjha|vistar|step[-\s]*by[-\s]*step|purani baat|kya baat hui|resume|yahi se|yahin se|yaad hai|baad mein pooch)/i;
+const _V185_CHECKPOINT_RE = /(yaad rakhna|yaad rakh|yahin se shuru|yahi se shuru|baad mein poochunga|save kar|checkpoint|note kar lo|isse yaad)/i;
+
+function _v185IsExplainMode(txt) {
+  return _V185_EXPLAIN_RE.test(String(txt || ""));
+}
+function _v185IsCheckpoint(txt) {
+  return _V185_CHECKPOINT_RE.test(String(txt || ""));
+}
+async function saveCheckpointToSupabase(sourceTag, userName, text) {
+  const cfg = getSupabaseConfig();
+  if (!cfg.enabled) return false;
+  const clean = String(text || "").trim().slice(0, 500);
+  if (!clean) return false;
+  const payload = { category: "checkpoint", content: `[${sourceTag.toUpperCase()}:${userName}] ${clean}` };
+  try {
+    const r = await fetch(`${cfg.url}/rest/v1/noor_facts`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: cfg.key,
+        Authorization: `Bearer ${cfg.key}`,
+        Prefer: "return=minimal",
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(2500),
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
 async function loadSharedMemoryContext(isOwner, userText) {
   const cfg = getSupabaseConfig();
   if (!cfg.enabled) return "";
   const wantDiscordRecap =
     isOwner && /discord|mere\s*jaane|jaane\s*ke\s*baad|tum\s*dono|kya\s*baat\s*hui|purani\s*baat/i.test(String(userText || ""));
   const [facts, notes, recentWeb, recentDiscord] = await Promise.all([
-    sbFetch("noor_facts?select=category,content&order=created_at.desc&limit=10"),
-    sbFetch("noor_user_notes?select=user_name,note&order=created_at.desc&limit=8"),
-    sbFetch("noor_messages?select=source,role,content&source=in.(web,apk)&order=created_at.desc&limit=6"),
-    wantDiscordRecap
-      ? sbFetch("noor_messages?select=source,role,content&source=eq.discord&order=created_at.desc&limit=12")
+    sbFetch(_v185IsExplainMode(userText)
+      ? "noor_facts?select=category,content&order=created_at.desc&limit=25"
+      : "noor_facts?select=category,content&order=created_at.desc&limit=12"),
+    sbFetch("noor_user_notes?select=user_name,note&order=created_at.desc&limit=10"),
+    sbFetch(_v185IsExplainMode(userText)
+      ? "noor_messages?select=source,role,content&source=in.(web,apk)&order=created_at.desc&limit=24"
+      : "noor_messages?select=source,role,content&source=in.(web,apk)&order=created_at.desc&limit=10"),
+    (wantDiscordRecap || _v185IsExplainMode(userText))
+      ? sbFetch("noor_messages?select=source,role,content&source=eq.discord&order=created_at.desc&limit=24")
       : Promise.resolve(null),
   ]);
   const parts = [];
+  if (_v185IsExplainMode(userText)) {
+    parts.push("FULL EXPLAIN MODE ACTIVE: Chiku ne poora detail maanga hai! Ab 1-2 line cap TOD do aur topic ya purani baat ko step-by-step, ek-ek detail ke saath crystal clear Roman Hinglish mein poora explain karo. Checkpoints aur shared DB history ko exact quote/summarize karo — kabhi guess ya jhooth mat bolo.");
+  }
   if (Array.isArray(facts) && facts.length) {
     parts.push("SHARED FACTS (Supabase): " + facts.map((f) => `[${f.category}] ${f.content}`).join(" | "));
   }
@@ -511,7 +552,8 @@ export default async function handler(req, res) {
     ];
     let shortCandidate = null;
     for (const [apiKey, model] of attempts) {
-      const r = await callGeminiModel(apiKey, model, extraPrompt, contents, 5500, maxTokens);
+      const _v186Exp = _v185IsExplainMode(userText);
+      const r = await callGeminiModel(apiKey, model, extraPrompt, contents, _v186Exp ? 14000 : 5500, _v186Exp ? 900 : maxTokens);
       if (r.ok) {
         const safeReply = sanitizeReply(r.reply, cleanHistory);
         const wc = safeReply.split(/\s+/).filter(Boolean).length;
@@ -519,7 +561,7 @@ export default async function handler(req, res) {
           shortCandidate = { reply: safeReply, source: model, mode: activeMode, filtered: safeReply !== r.reply };
           continue;
         }
-        await Promise.race([saveTurnToSupabase(reqSource, dbChannelId, speaker, userText, safeReply), new Promise((r) => setTimeout(r, 450))]);
+        const _isCp = isOwner && _v185IsCheckpoint(userText);await Promise.race([Promise.all([saveTurnToSupabase(reqSource, dbChannelId, speaker, userText, safeReply),_isCp ? saveCheckpointToSupabase(reqSource, speaker, userText) : Promise.resolve(false)]),new Promise((r) => setTimeout(r, 850))]);
         return res.status(200).json({ reply: safeReply, source: model, mode: activeMode, filtered: safeReply !== r.reply, dbSynced: getSupabaseConfig().enabled });
       }
       if (isBlockedErr(r)) { sawBlocked = true; break; }
