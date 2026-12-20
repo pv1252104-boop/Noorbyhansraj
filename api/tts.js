@@ -12,6 +12,9 @@ let lastError = "none";
 let lastKeySlot = -1;
 let lastLatencyMs = 0;
 let lastSuccessAt = "none";
+let cacheHits = 0;
+const audioCache = new Map();
+const MAX_CACHE = 40;
 
 function keyId(key) {
   return String(key || "").slice(-6);
@@ -57,7 +60,9 @@ const CTRL_TAG_RE =
 
 function detectEmotion(text, mode = "") {
   const m = String(mode || "").toLowerCase();
-  const s = String(text || "").toLowerCase();
+  const s = String(text || "")
+    .replace(/\[(?:ACTION|MEM|HEARD|SLEEP|SILENCE|SILENT)[^\]]*\]/gi, " ")
+    .toLowerCase();
   if (/\[(?:shout|shouts|scream|yell|chillao|chilla|cheekh|cheekho|chikh)\]|chilla(?:na|o|ke|ungi)?|cheekh(?:na|o|ke|ungi)?|chikh(?:na|o|ke|ungi)?|zor se bol|aawaaz badha|चिल्ला|चीख/.test(s) || m === "shout")
     return "shout";
   if (/\[(?:cry|crying|sob|sobs|sad|rona|emotional)\]|ro\s*(?:rahi|ke|na|dungi|pade)|aansu|dukh|hurt|akela|toot\s*gayi|रो\s*रही|आंसू|दुख/.test(s) || m === "sad")
@@ -245,7 +250,7 @@ export default async function handler(req, res) {
 
   if (req.method === "GET") {
     return res.status(200).json({
-      version: "v174-fast-hedged-strict-kore",
+      version: "v175-turbo-3x-strict-kore",
       voice: "Kore (gemini-3.1-flash-tts-preview ONLY)",
       emotions: ["velvet", "whisper", "excited", "shout", "sad", "roast", "gussa"],
       keysCount: keys.length,
@@ -258,6 +263,8 @@ export default async function handler(req, res) {
       lastKeySlot,
       lastLatencyMs,
       lastSuccessAt,
+      cacheHits,
+      cacheSize: audioCache.size,
       lastError,
     });
   }
@@ -276,6 +283,15 @@ export default async function handler(req, res) {
       return res.status(503).json({ error: "NO_GEMINI_API_KEYS" });
     }
 
+    const cacheKey = `${emotion}:${cleanText.toLowerCase()}`;
+    if (cleanText.length <= 120 && audioCache.has(cacheKey)) {
+      cacheHits += 1;
+      const hit = audioCache.get(cacheKey);
+      res.setHeader("X-TTS-Source", hit.source + ":cache");
+      res.setHeader("X-Noor-Emotion", emotion);
+      return res.status(200).json(hit);
+    }
+
     const stylePrompt = getStylePrompt(emotion);
     const startIdx = lastGoodKeyIdx % keys.length;
     const ordered = [];
@@ -291,14 +307,14 @@ export default async function handler(req, res) {
       }
     }
 
-    const deadline = Date.now() + 22000;
+    const deadline = Date.now() + 18000;
     let errText = "ALL_KEYS_429";
 
-    // Wave size 2: races 2 keys in parallel, cancels loser immediately (fast + low quota waste)
-    for (let i = 0; i < ordered.length; i += 2) {
+    // TURBO Wave size 3: races 3 keys in parallel, cancels 2 losers immediately (3x faster failover!)
+    for (let i = 0; i < ordered.length; i += 3) {
       const remaining = deadline - Date.now();
-      if (remaining < 1800) break;
-      const wave = ordered.slice(i, i + 2);
+      if (remaining < 1400) break;
+      const wave = ordered.slice(i, i + 3);
       try {
         const { data, item, latencyMs } = await raceWave(
           wave,
@@ -306,7 +322,7 @@ export default async function handler(req, res) {
           cleanText,
           stylePrompt,
           emotion,
-          Math.min(7500, remaining)
+          Math.min(5500, remaining)
         );
         lastGoodKeyIdx = item.idx;
         lastSource = data.source;
@@ -314,6 +330,13 @@ export default async function handler(req, res) {
         lastLatencyMs = latencyMs;
         lastSuccessAt = new Date().toISOString();
         lastError = "none";
+        if (cleanText.length <= 120) {
+          if (audioCache.size >= MAX_CACHE) {
+            const firstKey = audioCache.keys().next().value;
+            audioCache.delete(firstKey);
+          }
+          audioCache.set(cacheKey, data);
+        }
         console.log(`[Noor TTS OK] key=#${item.idx + 1}/${keys.length} emotion=${emotion} ms=${latencyMs} total=${Date.now() - reqStart}`);
         res.setHeader("X-TTS-Source", data.source);
         res.setHeader("X-Noor-Emotion", emotion);
