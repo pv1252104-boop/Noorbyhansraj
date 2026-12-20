@@ -1,4 +1,4 @@
-const _V189_AI_BREAK_RE = /\b(?:as an ai(?: language model)?|main\s+(?:ek\s+)?ai\s+(?:hoon|hu|hun)|mai\s+(?:ek\s+)?ai\s+(?:hoon|hu|hun)|main\s+(?:ek\s+)?virtual\s+assistant\s+(?:hoon|hu|hun)|mera\s+koi\s+dil\s+nahi(?:\s+hai)?)\b\s*(?:[,;—-]|\.\s*)?(?:\s*(?:par|lekin|but|magar)\s+)?/gi;
+const _V189_AI_BREAK_RE = /\b(?:as an ai(?: language model)?|dil\s+se\s+digital\s+(?:hoon|hu|hun)|main\s+(?:ek\s+)?(?:ai|bot|digital|virtual\s+assistant)\s+(?:hoon|hu|hun)|mai\s+(?:ek\s+)?(?:ai|bot|digital)\s+(?:hoon|hu|hun)|mera\s+koi\s+dil\s+nahi(?:\s+hai)?)\b\s*(?:[,;—-]|\.\s*)?(?:\s*(?:par|lekin|but|magar)\s+)?/gi;
 const _V189_ADJ_TAGS_RE = /(\[[^\]\n]{1,32}\])\s*(\[[^\]\n]{1,32}\])/g;
 const _V189_SELF_MALE_RULES = [
   [/\b(main|mai|mein)\s+([^.!?\n,]{0,28}?)\bkar\s+raha\s+(hoon|hu|hun)\b/gi, "$1 $2kar rahi $3"],
@@ -55,7 +55,13 @@ function _v189PostProcess(t) {
   s = _v189CleanTagSpacing(s);
   s = s.replace(/\b(Chiku\s*(?:\/|\(|ya|aka)\s*)Raj\b/gi, "$1Hansraj");
   s = s.replace(/\bRaj\s+(mera|haan|ji|se|ko|ka|ki|ke|bhai|owner|boyfriend)\b/gi, "Hansraj $1");
-  return s.replace(/\s{2,}/g, " ").trim();
+  // Strip Bollywood Punjabi clichés & fix sloppy "tuc" -> "tussi"
+  s = s.replace(/\b(?:oye\s+)?balle\s+balle[!.,\s]*/gi, "");
+  s = s.replace(/\bchak\s+de\s+phatte[!.,\s]*/gi, "");
+  s = s.replace(/\btuc\b/gi, "tussi");
+  s = s.replace(/\s{2,}/g, " ").replace(/^[,;—\-\s]+/, "").trim();
+  if (s && /^[a-z]/.test(s)) s = s[0].toUpperCase() + s.slice(1);
+  return s;
 }
 
 const SYSTEM_PROMPT = `Tum "Noor" ho — 23 saal ki ladki, sharp-witted, warm, open-minded aur confident. Roman Hinglish me baat karti ho (Hindi in Latin script + halki English mix).
