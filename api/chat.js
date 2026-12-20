@@ -352,6 +352,104 @@ function buildLocalMirrorReply(userText, mode, history) {
   return pickFreshFallback(isBold ? GENTLE_PIVOTS : TIMEOUT_REPLIES, history);
 }
 
+
+// ── Shared Supabase DB Bridge (Discord + Website + APK use ONE database) ──
+function getSupabaseConfig() {
+  const url = String(process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  const key = String(
+    process.env.SUPABASE_SERVICE_KEY ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    ""
+  ).trim();
+  return { url, key, enabled: Boolean(url && key) };
+}
+
+function sbHeaders(key, extra = {}) {
+  return {
+    apikey: key,
+    Authorization: `Bearer ${key}`,
+    "Content-Type": "application/json",
+    ...extra,
+  };
+}
+
+async function sbFetch(path, opts = {}, timeoutMs = 1200) {
+  const cfg = getSupabaseConfig();
+  if (!cfg.enabled) return null;
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${cfg.url}/rest/v1/${path}`, {
+      ...opts,
+      headers: sbHeaders(cfg.key, opts.headers || {}),
+      signal: ac.signal,
+    });
+    if (!res.ok) return null;
+    const text = await res.text();
+    if (!text) return [];
+    try { return JSON.parse(text); } catch { return []; }
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function loadSharedMemoryContext(isOwner, userText) {
+  const cfg = getSupabaseConfig();
+  if (!cfg.enabled) return "";
+  const wantDiscordRecap =
+    isOwner && /discord|mere\s*jaane|jaane\s*ke\s*baad|tum\s*dono|kya\s*baat\s*hui|purani\s*baat/i.test(String(userText || ""));
+  const [facts, notes, recentWeb, recentDiscord] = await Promise.all([
+    sbFetch("noor_facts?select=category,content&order=created_at.desc&limit=10"),
+    sbFetch("noor_user_notes?select=user_name,note&order=created_at.desc&limit=8"),
+    sbFetch("noor_messages?select=source,role,content&source=in.(web,apk)&order=created_at.desc&limit=6"),
+    wantDiscordRecap
+      ? sbFetch("noor_messages?select=source,role,content&source=eq.discord&order=created_at.desc&limit=12")
+      : Promise.resolve(null),
+  ]);
+  const parts = [];
+  if (Array.isArray(facts) && facts.length) {
+    parts.push("SHARED FACTS (Supabase): " + facts.map((f) => `[${f.category}] ${f.content}`).join(" | "));
+  }
+  if (Array.isArray(notes) && notes.length) {
+    parts.push("USER NOTES: " + notes.map((n) => `${n.user_name}: ${n.note}`).join(" | "));
+  }
+  if (Array.isArray(recentDiscord) && recentDiscord.length) {
+    const rev = [...recentDiscord].reverse();
+    parts.push("RECENT DISCORD MESSAGES (for Chiku recap): " + rev.map((m) => `${m.role}: ${String(m.content || "").slice(0, 140)}`).join(" || "));
+  } else if (Array.isArray(recentWeb) && recentWeb.length) {
+    const rev = [...recentWeb].reverse();
+    parts.push("RECENT WEB/APK MEMORY: " + rev.map((m) => `${m.role}: ${String(m.content || "").slice(0, 110)}`).join(" || "));
+  }
+  return parts.length ? "\n\n" + parts.join("\n") : "";
+}
+
+async function saveTurnToSupabase(sourceTag, channelId, userName, userText, assistantReply) {
+  const cfg = getSupabaseConfig();
+  if (!cfg.enabled) return false;
+  const safeSrc = sourceTag === "apk" ? "apk" : "web";
+  const rows = [
+    { channel_id: channelId, source: safeSrc, role: "user", content: `${userName}: ${String(userText || "").slice(0, 1000)}` },
+    { channel_id: channelId, source: safeSrc, role: "model", content: String(assistantReply || "").slice(0, 1000) },
+  ];
+  const r = await sbFetch("noor_messages", {
+    method: "POST",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify(rows),
+  }, 2200);
+  return r !== null;
+}
+
+async function checkSupabaseHealth() {
+  const cfg = getSupabaseConfig();
+  if (!cfg.enabled) return { configured: false, ok: false };
+  const r = await sbFetch("noor_facts?select=id&limit=1", {}, 2500);
+  return { configured: true, ok: Array.isArray(r) };
+}
+
 export default async function handler(req, res) {
   const keys = getGeminiKeys();
 
@@ -359,7 +457,8 @@ export default async function handler(req, res) {
     if (!keys.length) return res.status(200).json({ ok: false, keysCount: 0, error: "NO_KEYS" });
     let test = await callGeminiModel(keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 9000, 40);
     if (!test.ok) test = await callGeminiModel(keys[1] || keys[0], "gemini-3.5-flash-lite", "Reply in 2 Roman Hinglish words only.", [{ role: "user", parts: [{ text: "hello" }] }], 9000, 40);
-    return res.status(200).json({ ok: test.ok, keysCount: keys.length, modes: Object.keys(MODE_PROMPTS), version: "v4.5", reply: test.reply || null, error: test.ok ? null : test.error });
+    const dbHealth = await checkSupabaseHealth();
+    return res.status(200).json({ ok: test.ok, keysCount: keys.length, modes: Object.keys(MODE_PROMPTS), version: "v175-turbo-supabase-db", supabaseConfigured: dbHealth.configured, supabaseOk: dbHealth.ok, reply: test.reply || null, error: test.ok ? null : test.error });
   }
 
   if (req.method !== "POST") return res.status(405).send("Method Not Allowed");
@@ -393,7 +492,10 @@ export default async function handler(req, res) {
     const expectedPin = (process.env.OWNER_PIN || "007").trim();
     const isOwner = ownerPin.trim() === expectedPin;
     const activeMode = resolveMode(mode, isOwner);
-    const extraPrompt = buildSystemInstruction(cleanHistory, activeMode, isOwner, userText);
+    const reqSource = String(body.source || "").toLowerCase() === "apk" || /wv\)|noorweb/i.test(String(req.headers?.["user-agent"] || "")) ? "apk" : "web";
+    const dbChannelId = isOwner ? "owner_chiku" : `guest_${speaker.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 24) || "user"}`;
+    const sharedMem = await loadSharedMemoryContext(isOwner, userText);
+    const extraPrompt = buildSystemInstruction(cleanHistory, activeMode, isOwner, userText) + sharedMem;
     const maxTokens = activeMode === "high_bold" ? 220 : 170;
 
     const startIdx = Math.floor(Math.random() * keys.length);
@@ -409,7 +511,7 @@ export default async function handler(req, res) {
     ];
     let shortCandidate = null;
     for (const [apiKey, model] of attempts) {
-      const r = await callGeminiModel(apiKey, model, extraPrompt, contents, 8000, maxTokens);
+      const r = await callGeminiModel(apiKey, model, extraPrompt, contents, 5500, maxTokens);
       if (r.ok) {
         const safeReply = sanitizeReply(r.reply, cleanHistory);
         const wc = safeReply.split(/\s+/).filter(Boolean).length;
@@ -417,7 +519,8 @@ export default async function handler(req, res) {
           shortCandidate = { reply: safeReply, source: model, mode: activeMode, filtered: safeReply !== r.reply };
           continue;
         }
-        return res.status(200).json({ reply: safeReply, source: model, mode: activeMode, filtered: safeReply !== r.reply });
+        await Promise.race([saveTurnToSupabase(reqSource, dbChannelId, speaker, userText, safeReply), new Promise((r) => setTimeout(r, 450))]);
+        return res.status(200).json({ reply: safeReply, source: model, mode: activeMode, filtered: safeReply !== r.reply, dbSynced: getSupabaseConfig().enabled });
       }
       if (isBlockedErr(r)) { sawBlocked = true; break; }
       lastErr = r;
