@@ -1333,14 +1333,24 @@
       const speechText = stripEmojisForSpeech(text) || String(text || '');
 
       try {
-        const res = await fetch('/api/tts', {
+        let res = await fetch('/api/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: AbortSignal.timeout(30000),
           body: JSON.stringify({ text: speechText, mode: state.mode }),
         });
-        const data = await res.json();
-        if (!res.ok || !data.audio) throw new Error(data.error || 'TTS fallback');
+        let data = await res.json().catch(() => ({}));
+        if ((!res.ok || !data.audio) && (res.status === 429 || res.status >= 500)) {
+          await new Promise(r => setTimeout(r, 350));
+          res = await fetch('/api/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(30000),
+            body: JSON.stringify({ text: speechText, mode: state.mode }),
+          });
+          data = await res.json().catch(() => ({}));
+        }
+        if (!res.ok || !data.audio) throw new Error(data.error || 'STRICT_KORE_BUSY');
 
         const bin = atob(data.audio);
         const rawBytes = new Uint8Array(bin.length);
@@ -1367,13 +1377,8 @@
         watchdog = setTimeout(onDone, 30000);
 
         const fallbackDeviceVoice = () => {
-          if (window.AndroidTTS && typeof window.AndroidTTS.speak === 'function') {
-            try {
-              window.AndroidTTS.speak(speechText);
-              setTimeout(onDone, Math.min(5500, Math.max(1500, text.length * 85)));
-              return true;
-            } catch (e) {}
-          }
+          // STRICT VOICE LOCK: never switch to AndroidTTS or browser robotic voice
+          try { showToast('Voice lock active — retry karo'); } catch (e) {}
           return false;
         };
 
@@ -1394,40 +1399,12 @@
           }
         }
       } catch (err) {
-        if (window.AndroidTTS && typeof window.AndroidTTS.speak === 'function') {
-          try {
-            window.AndroidTTS.speak(speechText);
-            setTimeout(() => {
-              state.isSpeaking = false;
-              setVisual('idle');
-              if ((state.handsFree || state.inVideoCall) && !state.isProcessing) setTimeout(startListening, 450);
-            }, Math.min(5500, Math.max(1500, text.length * 85)));
-            return;
-          } catch (e) {}
-        }
-        if ('speechSynthesis' in window) {
-          window.speechSynthesis.cancel();
-          setTimeout(() => {
-            const utt = new SpeechSynthesisUtterance(speechText);
-            window._noorUtt = utt;
-            utt.lang = 'hi-IN';
-            utt.pitch = 1.12;
-            utt.rate = 1.0;
-            utt.onend = () => {
-              state.isSpeaking = false;
-              setVisual('idle');
-              if ((state.handsFree || state.inVideoCall) && !state.isProcessing) setTimeout(startListening, 450);
-            };
-            utt.onerror = () => {
-              state.isSpeaking = false;
-              setVisual('idle');
-            };
-            window.speechSynthesis.speak(utt);
-          }, 120);
-        } else {
-          state.isSpeaking = false;
-          setVisual('idle');
-        }
+        // STRICT VOICE LOCK: NEVER fall back to AndroidTTS or browser speechSynthesis
+        console.warn('[Noor Voice Lock] /api/tts error:', err && err.message);
+        try { showToast('Kore voice busy hai — dubara bolo (voice change nahi ki)'); } catch (e) {}
+        state.isSpeaking = false;
+        setVisual('idle');
+        if ((state.handsFree || state.inVideoCall) && !state.isProcessing) setTimeout(startListening, 650);
       }
     }
 
