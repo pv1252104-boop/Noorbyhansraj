@@ -1268,11 +1268,14 @@
       if (!Ctx) throw new Error('No AudioContext');
       if (!window._noorAudioCtx) window._noorAudioCtx = new Ctx();
       const ctx = window._noorAudioCtx;
-      if (ctx.state === 'suspended') {
+      if (ctx.state !== 'running') {
         await Promise.race([
           ctx.resume(),
           new Promise((_, rej) => setTimeout(() => rej(new Error('AudioContext resume timeout')), 1800)),
         ]);
+      }
+      if (ctx.state !== 'running') {
+        throw new Error('AudioContext state=' + ctx.state);
       }
       const decoded = await Promise.race([
         ctx.decodeAudioData(arrayBuf.slice(0)),
@@ -1328,19 +1331,28 @@
 
     async function speakText(text) {
       stopCurrentAudio();
+      try { if (typeof unlockAudioCtx === 'function') unlockAudioCtx(); } catch (e) {}
       state.isSpeaking = true;
       setVisual('speaking', text);
       const speechText = stripEmojisForSpeech(text) || String(text || '');
 
+      const _noorClientCache = window._noorClientWavCache || (window._noorClientWavCache = new Map());
+      const _noorNormKey = String(state.mode || 'default') + ':' + speechText.toLowerCase().replace(/[^a-z0-9\u0900-\u097f\s\[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
       try {
+        let data = null;
+        if (speechText.length <= 220 && _noorClientCache.has(_noorNormKey)) {
+          data = _noorClientCache.get(_noorNormKey);
+          _noorClientCache.delete(_noorNormKey);
+          _noorClientCache.set(_noorNormKey, data);
+        } else {
         let res = await fetch('/api/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: AbortSignal.timeout(30000),
           body: JSON.stringify({ text: speechText, mode: state.mode }),
         });
-        let data = await res.json().catch(() => ({}));
-        if ((!res.ok || !data.audio) && (res.status === 429 || res.status >= 500)) {
+        data = await res.json().catch(() => ({}));
+        if ((!res.ok || !data.audio) && (res.status === 502 || res.status === 503 || res.status === 504)) {
           await new Promise(r => setTimeout(r, 80));
           res = await fetch('/api/tts', {
             method: 'POST',
@@ -1351,6 +1363,11 @@
           data = await res.json().catch(() => ({}));
         }
         if (!res.ok || !data.audio) throw new Error(data.error || 'STRICT_KORE_BUSY');
+        if (speechText.length <= 220) {
+          if (_noorClientCache.size >= 60) _noorClientCache.delete(_noorClientCache.keys().next().value);
+          _noorClientCache.set(_noorNormKey, { audio: data.audio, mimeType: data.mimeType || 'audio/wav' });
+        }
+        }
 
         const bin = atob(data.audio);
         const rawBytes = new Uint8Array(bin.length);
@@ -1388,7 +1405,7 @@
         };
 
         try {
-          await playWithAudioContext(finalBytes.buffer, onDone);
+          await playWithAudioContext(finalBytes.buffer.slice(finalBytes.byteOffset, finalBytes.byteOffset + finalBytes.byteLength), onDone);
         } catch (ctxErr) {
           try {
             activeBlobUrl = URL.createObjectURL(new Blob([finalBytes], { type: finalMime }));
@@ -1402,7 +1419,8 @@
             };
             await audio.play();
           } catch (playErr) {
-            if (!fallbackDeviceVoice(playErr && playErr.message || ctxErr && ctxErr.message || 'play_err')) throw playErr;
+            fallbackDeviceVoice(playErr && playErr.message || ctxErr && ctxErr.message || 'play_err');
+            onDone();
           }
         }
       } catch (err) {
@@ -1503,6 +1521,8 @@
         return;
       }
       if (state.isSpeaking) stopCurrentAudio();
+      try { if (typeof unlockAudioCtx === 'function') unlockAudioCtx(); } catch (e) {}
+      try { if (!window._noorWarmedAt || Date.now() - window._noorWarmedAt > 45000) { window._noorWarmedAt = Date.now(); fetch('/api/tts', { method: 'GET' }).catch(() => {}); } } catch (e) {}
       if (state.isListening) return;
 
       const rec = new SpeechRec();
@@ -1531,8 +1551,16 @@
       };
       rec.onend = () => {
         state.isListening = false;
-        if (finalTranscript.trim()) processUserTurn(finalTranscript);
-        else if (!state.isProcessing && !state.isSpeaking) setVisual('idle');
+        const _tx = finalTranscript.trim();
+        if (_tx) {
+          // Wait briefly for Android SpeechRecognition to release audio focus before unlocking & replying
+          setTimeout(() => {
+            try { if (typeof unlockAudioCtx === 'function') unlockAudioCtx(); } catch (e) {}
+            processUserTurn(_tx);
+          }, 80);
+        } else if (!state.isProcessing && !state.isSpeaking) {
+          setVisual('idle');
+        }
       };
       try { rec.start(); } catch (e) { state.isListening = false; setVisual('idle'); }
     }
