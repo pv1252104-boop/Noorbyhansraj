@@ -19,7 +19,7 @@ const audioCache = new Map();
 
 const MAX_CACHE = 220;
 const MIN_KEY_GAP_MS = 20000; // Gentle 20s gap (~3 RPM max per project) before reusing same key
-const MAX_TRIES_PER_REQ = 5;  // Prevent draining entire pool on a single outage/spike
+const MAX_TIMEOUT_TRIES = 3;  // Cap slow timeouts so we never hang; scan all healthy t1 keys for instant 429s
 
 let lastSource = "none";
 let lastError = "none";
@@ -274,8 +274,11 @@ function orderKeysLru(keys, model, nowMs) {
   t2.sort((a, b) => a.st.timeoutUntil - b.st.timeoutUntil);
   t3.sort((a, b) => a.st.coolUntil - b.st.coolUntil);
 
+  const alivePool = (t1Fresh.length + t1Warm.length) > 0
+    ? [...t1Fresh, ...t1Warm, ...t2]
+    : [...t2, ...t3.slice(0, 2)];
   return {
-    ordered: [...t1Fresh, ...t1Warm, ...t2, ...t3],
+    ordered: alivePool,
     t1Count: t1Fresh.length + t1Warm.length,
     t2Count: t2.length,
     t3Count: t3.length,
@@ -311,7 +314,7 @@ export default async function handler(req, res) {
 
   if (req.method === "GET") {
     return res.status(200).json({
-      version: "v179-fast-cache-lru-kore",
+      version: "v180-final-fast-find-lru-kore",
       voice: "Kore (gemini-3.1-flash-tts-preview ONLY)",
       emotions: ["velvet", "whisper", "excited", "shout", "sad", "roast", "gussa"],
       keysCount: keys.length,
@@ -322,7 +325,7 @@ export default async function handler(req, res) {
       strictVoiceLock: true,
       hedgingEnabled: false, // 2x quota waste disabled!
       minKeyGapMs: MIN_KEY_GAP_MS,
-      maxTriesPerReq: MAX_TRIES_PER_REQ,
+      maxTimeoutTries: MAX_TIMEOUT_TRIES,
       lastSource,
       lastKeySlot,
       lastLatencyMs,
@@ -372,11 +375,13 @@ export default async function handler(req, res) {
     const workPromise = (async () => {
       const { ordered, t1Count, t2Count, t3Count } = orderKeysLru(keys, model, Date.now());
       const deadline = Date.now() + 28000;
-      const maxTries = Math.min(MAX_TRIES_PER_REQ, ordered.length);
       let errText = "ALL_KEYS_429";
+      let timeouts = 0;
 
       // Sequential SINGLE-KEY calls (ZERO 2x parallel quota waste!)
-      for (let i = 0; i < maxTries; i++) {
+      // Scans ALL healthy t1 keys for instant 429s so we always find the live key on reply #1!
+      for (let i = 0; i < ordered.length; i++) {
+        if (timeouts >= MAX_TIMEOUT_TRIES) break;
         const remaining = deadline - Date.now();
         if (remaining < 2500) break;
         const item = ordered[i];
@@ -418,6 +423,7 @@ export default async function handler(req, res) {
           errText = String(e?.message || errText);
           lastError = errText.slice(0, 180);
           classifyAndCool(model, item, e);
+          if (item.st.quotaType === "TIMEOUT") timeouts++;
           console.warn(`[Noor TTS FAIL] key=#${item.idx + 1} type=${item.st.quotaType} err=${errText.slice(0, 110)}`);
         }
       }
