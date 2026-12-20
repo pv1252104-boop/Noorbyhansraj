@@ -1144,7 +1144,7 @@
       }
     }
 
-    function stopCurrentAudio() {
+    function stopCurrentAudio(keepStory) { if (!keepStory) window._noorStoryToken = (window._noorStoryToken || 0) + 1;
       if (state.currentAudio) {
         try { if (typeof state.currentAudio.pause === 'function') state.currentAudio.pause(); } catch (e) {}
         try { if (typeof state.currentAudio.stop === 'function') state.currentAudio.stop(); } catch (e) {}
@@ -1329,8 +1329,72 @@
         .trim();
     }
 
+    window._noorSplitChunks = function(raw, maxLen = 175) {
+      const s = String(raw || '').replace(/\r/g, '').trim();
+      if (!s) return [];
+      if (s.length <= maxLen) return [s];
+      const parts = s.split(/(?<=[.!?।\n])\s+/).map(x => x.trim()).filter(Boolean);
+      const out = []; let cur = '';
+      for (const p of parts) {
+        if (!p) continue;
+        if (!cur) {
+          if (p.length <= maxLen) cur = p;
+          else { for (let j = 0; j < p.length; j += maxLen) out.push(p.slice(j, j + maxLen).trim()); }
+        } else if ((cur + ' ' + p).length <= maxLen) {
+          cur += ' ' + p;
+        } else {
+          out.push(cur);
+          if (p.length <= maxLen) cur = p;
+          else { cur = ''; for (let j = 0; j < p.length; j += maxLen) out.push(p.slice(j, j + maxLen).trim()); }
+        }
+      }
+      if (cur) out.push(cur);
+      return out.length ? out : [s];
+    };
+    window._noorSleep = ms => new Promise(r => setTimeout(r, ms));
+    window._noorMsgQ = window._noorMsgQ || [];
+    window._noorDrainingQ = false;
+    window._noorDrainMsgQ = async function() {
+      if (window._noorDrainingQ) return;
+      window._noorDrainingQ = true;
+      try {
+        while (window._noorMsgQ.length > 0) {
+          if (state.isProcessing || state.isSpeaking) {
+            await window._noorSleep(300);
+            continue;
+          }
+          const nextTxt = window._noorMsgQ.shift();
+          if (nextTxt && typeof processUserTurn === 'function') {
+            await processUserTurn(nextTxt);
+          }
+        }
+      } finally {
+        window._noorDrainingQ = false;
+      }
+    };
     async function speakText(text) {
-      stopCurrentAudio();
+      const full = String(text || '').trim();
+      if (!full) return;
+      const chunks = window._noorSplitChunks(full, 175);
+      if (chunks.length <= 1) {
+        await _noorSpeakSingleChunk(full);
+        if (window._noorMsgQ.length > 0) setTimeout(() => window._noorDrainMsgQ(), 350);
+        return;
+      }
+      window._noorStoryToken = (window._noorStoryToken || 0) + 1;
+      const myTok = window._noorStoryToken;
+      for (let i = 0; i < chunks.length; i++) {
+        if (window._noorStoryToken !== myTok) break;
+        await _noorSpeakSingleChunk(chunks[i], true);
+        if (window._noorStoryToken !== myTok) break;
+        if (i < chunks.length - 1) {
+          await window._noorSleep(2000);
+        }
+      }
+      if (window._noorMsgQ.length > 0) setTimeout(() => window._noorDrainMsgQ(), 400);
+    }
+    async function _noorSpeakSingleChunk(text, keepStory) {
+      stopCurrentAudio(!!keepStory);
       try { if (typeof unlockAudioCtx === 'function') unlockAudioCtx(); } catch (e) {}
       state.isSpeaking = true;
       setVisual('speaking', text);
@@ -1437,7 +1501,14 @@
     async function processUserTurn(rawText) {
       const hasPhoto = Boolean(state.pendingImageBase64);
       const userText = (rawText || '').trim() || (hasPhoto ? 'Yeh photo dekho aur pyaara sa reaction do.' : '');
-      if (!userText || state.isProcessing) return;
+      if (!userText) return;
+      if (state.isProcessing) {
+        window._noorMsgQ = window._noorMsgQ || [];
+        if (window._noorMsgQ.length < 12) window._noorMsgQ.push(userText);
+        if (typeof addChatMsg === 'function') addChatMsg('user', userText + ' (queued)');
+        setTimeout(() => window._noorDrainMsgQ(), 350);
+        return;
+      }
       if (!hasPhoto && typeof tryHandleOutfitCommand === 'function' && tryHandleOutfitCommand(userText)) {
         return;
       }
