@@ -12,6 +12,8 @@ let lastError = "none";
 let lastKeySlot = -1;
 let lastLatencyMs = 0;
 let lastSuccessAt = "none";
+const keyStats = new Map();
+function getKeyStat(id) { if (!keyStats.has(id)) keyStats.set(id, { timeoutUntil: 0, coolUntil: 0, avgMs: 5500, fails: 0 }); return keyStats.get(id); }
 let cacheHits = 0;
 const audioCache = new Map();
 const MAX_CACHE = 40;
@@ -230,10 +232,17 @@ async function raceWave(wave, model, cleanText, stylePrompt, emotion, timeoutMs)
           if (msg !== "CANCELED") {
             lastErr = msg;
             const low = msg.toLowerCase();
+            const st = item.st || getKeyStat(`${model}:${keyId(item.key)}`);
+            st.fails = (st.fails || 0) + 1;
             if (msg.includes(":429:") || low.includes("quota")) {
               const isDaily = low.includes("exceeded your current quota") || low.includes("billing");
-              coolPair(model, item.key, isDaily ? 300000 : 45000);
+              const cd = isDaily ? 3600000 : 60000;
+              st.coolUntil = Date.now() + cd;
+              coolPair(model, item.key, cd);
+            } else if (low.includes("timeout") || low.includes("aborted")) {
+              st.timeoutUntil = Date.now() + Math.min(300000, 45000 * st.fails);
             } else if (msg.includes(":400:") || msg.includes(":403:") || low.includes("api_key_invalid")) {
+              st.coolUntil = Date.now() + 600000;
               coolPair(model, item.key, 600000);
             }
           }
@@ -250,7 +259,7 @@ export default async function handler(req, res) {
 
   if (req.method === "GET") {
     return res.status(200).json({
-      version: "v176-kore-timeout-fixed",
+      version: "v177-smart-priority-kore",
       voice: "Kore (gemini-3.1-flash-tts-preview ONLY)",
       emotions: ["velvet", "whisper", "excited", "shout", "sad", "roast", "gussa"],
       keysCount: keys.length,
@@ -293,19 +302,24 @@ export default async function handler(req, res) {
     }
 
     const stylePrompt = getStylePrompt(emotion);
+    const nowMs = Date.now();
     const startIdx = lastGoodKeyIdx % keys.length;
-    const ordered = [];
+    const t1 = [], t2 = [], t3 = [];
     for (let i = 0; i < keys.length; i++) {
       const idx = (startIdx + i) % keys.length;
-      if (!isPairCooling(model, keys[idx])) ordered.push({ idx, key: keys[idx] });
+      const key = keys[idx];
+      const st = getKeyStat(`${model}:${keyId(key)}`);
+      const legCool = pairCooldown.get(`${model}:${keyId(key)}`) || 0;
+      if (legCool > st.coolUntil) st.coolUntil = legCool;
+      const item = { idx, key, st, dist: i };
+      if (st.coolUntil > nowMs) t3.push(item);
+      else if (st.timeoutUntil > nowMs) t2.push(item);
+      else t1.push(item);
     }
-    // Fallback if every key cooled locally: try full pool
-    if (!ordered.length) {
-      for (let i = 0; i < keys.length; i++) {
-        const idx = (startIdx + i) % keys.length;
-        ordered.push({ idx, key: keys[idx] });
-      }
-    }
+    t1.sort((a, b) => (a.idx === lastGoodKeyIdx ? -1 : b.idx === lastGoodKeyIdx ? 1 : (a.st.avgMs - b.st.avgMs) || (a.dist - b.dist)));
+    t2.sort((a, b) => a.st.timeoutUntil - b.st.timeoutUntil);
+    t3.sort((a, b) => a.st.coolUntil - b.st.coolUntil);
+    const ordered = [...t1, ...t2, ...t3];
 
     const deadline = Date.now() + 28000;
     let errText = "ALL_KEYS_429";
@@ -324,6 +338,7 @@ export default async function handler(req, res) {
           emotion,
           Math.min(14000, remaining)
         );
+        if (item.st) { item.st.avgMs = Math.round(item.st.avgMs * 0.6 + latencyMs * 0.4); item.st.fails = 0; item.st.timeoutUntil = 0; item.st.coolUntil = 0; }
         lastGoodKeyIdx = item.idx;
         lastSource = data.source;
         lastKeySlot = item.idx + 1;
