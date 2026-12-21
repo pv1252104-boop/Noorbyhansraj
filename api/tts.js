@@ -18,6 +18,87 @@ const TTS_MODELS = [
   "gemini-2.5-flash-preview-tts",
 ];
 
+import crypto from "node:crypto";
+
+// --- Shared Permanent Kore Audio Cache (Supabase Storage: noor-kore-audio) ---
+const SUPABASE_AUDIO_BUCKET = "noor-kore-audio";
+let supabaseCacheHits = 0;
+let supabaseCacheSaves = 0;
+
+function getSupabaseAudioCfg() {
+  const url = String(process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  const key = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  return { url, key, readEnabled: Boolean(url), writeEnabled: Boolean(url && key) };
+}
+
+function getSupabaseAudioObjectName(emotion, cleanText) {
+  const norm = `${String(emotion || "velvet").toLowerCase().trim()}::${String(cleanText || "").toLowerCase().replace(/[^a-z0-9\s]/gi, "").replace(/\s+/g, " ").trim()}`;
+  const hash = crypto.createHash("sha256").update(norm).digest("hex").slice(0, 24);
+  return `${hash}.wav`;
+}
+
+async function fetchSupabaseKoreAudio(emotion, cleanText) {
+  const cfg = getSupabaseAudioCfg();
+  if (!cfg.readEnabled) return null;
+  const objName = getSupabaseAudioObjectName(emotion, cleanText);
+  const publicUrl = `${cfg.url}/storage/v1/object/public/${SUPABASE_AUDIO_BUCKET}/${objName}`;
+  const ac = new AbortController();
+  const tm = setTimeout(() => ac.abort(), 3500);
+  try {
+    const r = await fetch(publicUrl, { method: "GET", signal: ac.signal });
+    if (!r.ok) return null;
+    const arr = await r.arrayBuffer();
+    if (!arr || arr.byteLength < 100) return null;
+    const b64 = Buffer.from(arr).toString("base64");
+    return {
+      audio: b64,
+      mimeType: "audio/wav",
+      source: "kore:supabase-cache",
+      voice: "Kore",
+      emotion,
+      cached: true,
+      objectName: objName
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(tm);
+  }
+}
+
+async function saveSupabaseKoreAudio(emotion, cleanText, audioData) {
+  const cfg = getSupabaseAudioCfg();
+  if (!cfg.writeEnabled || !audioData?.audio) return false;
+  const objName = getSupabaseAudioObjectName(emotion, cleanText);
+  const uploadUrl = `${cfg.url}/storage/v1/object/${SUPABASE_AUDIO_BUCKET}/${objName}`;
+  const ac = new AbortController();
+  const tm = setTimeout(() => ac.abort(), 4500);
+  try {
+    const buf = Buffer.from(audioData.audio, "base64");
+    if (buf.length < 100 || buf.length > 5 * 1024 * 1024) return false;
+    const r = await fetch(uploadUrl, {
+      method: "POST",
+      headers: {
+        apikey: cfg.key,
+        Authorization: `Bearer ${cfg.key}`,
+        "Content-Type": audioData.mimeType || "audio/wav",
+        "x-upsert": "true"
+      },
+      body: buf,
+      signal: ac.signal
+    });
+    if (r.ok) {
+      supabaseCacheSaves += 1;
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(tm);
+  }
+}
+
 const DEAD_KEY_TTL_MS = 24 * 60 * 60 * 1000;
 const deadKeyQuarantine = new Map();
 function isKeyDead(k) {
@@ -406,7 +487,7 @@ export default async function handler(req, res) {
     const perModelCooling = {};
     for (const m of TTS_MODELS) perModelCooling[m] = getCoolingCount(m, keys);
     return res.status(200).json({
-      version: "v233-safe-kore-shield",
+      version: "v234-kore-supabase-cache",
       voice: "Kore ONLY (3.1 primary -> 3.8 -> 3.8-lite -> 2.5)",
       models: TTS_MODELS,
       emotions: ["velvet", "whisper", "excited", "shout", "sad", "roast", "gussa"],
@@ -429,6 +510,10 @@ export default async function handler(req, res) {
       cacheHits,
       dedupHits,
       cacheSize: audioCache.size,
+      supabaseAudioCache: getSupabaseAudioCfg().writeEnabled,
+      supabaseAudioBucket: SUPABASE_AUDIO_BUCKET,
+      supabaseCacheHits,
+      supabaseCacheSaves,
       lastError,
     });
   }
@@ -446,11 +531,6 @@ export default async function handler(req, res) {
     const cleanText = cleanForSpeech(rawText);
     if (!cleanText) return res.status(400).json({ error: "Empty text" });
 
-    if (!keys.length) {
-      lastError = "NO_GEMINI_API_KEYS";
-      return res.status(503).json({ error: "NO_GEMINI_API_KEYS" });
-    }
-
     const cacheKey = normalizeCacheKey(emotion, cleanText);
     if (cleanText.length <= 220 && audioCache.has(cacheKey)) {
       cacheHits += 1;
@@ -460,6 +540,26 @@ export default async function handler(req, res) {
       res.setHeader("X-TTS-Source", hit.source + ":cache");
       res.setHeader("X-Noor-Emotion", emotion);
       return res.status(200).json(hit);
+    }
+
+    // Check shared permanent Supabase Kore audio bank BEFORE Gemini (works even with 0 Gemini keys!)
+    if (cleanText.length <= 420 && getSupabaseAudioCfg().readEnabled) {
+      const sbHit = await fetchSupabaseKoreAudio(emotion, cleanText);
+      if (sbHit) {
+        supabaseCacheHits += 1;
+        if (cleanText.length <= 220) {
+          if (audioCache.size >= MAX_CACHE) audioCache.delete(audioCache.keys().next().value);
+          audioCache.set(cacheKey, sbHit);
+        }
+        res.setHeader("X-TTS-Source", "kore:supabase-cache");
+        res.setHeader("X-Noor-Emotion", emotion);
+        return res.status(200).json(sbHit);
+      }
+    }
+
+    if (!keys.length) {
+      lastError = "NO_GEMINI_API_KEYS";
+      return res.status(503).json({ error: "NO_GEMINI_API_KEYS" });
     }
 
     if (inFlight.has(cacheKey)) {
@@ -526,6 +626,9 @@ export default async function handler(req, res) {
             if (cleanText.length <= 220) {
               if (audioCache.size >= MAX_CACHE) audioCache.delete(audioCache.keys().next().value);
               audioCache.set(cacheKey, data);
+            }
+            if (cleanText.length <= 420 && getSupabaseAudioCfg().writeEnabled) {
+              await saveSupabaseKoreAudio(emotion, cleanText, data);
             }
             console.log(`[Noor TTS OK] model=${model} key=#${item.idx + 1}/${keys.length} emotion=${emotion} ms=${latencyMs} t1=${t1Count}/t2=${t2Count}/t3=${t3Count}`);
             return { data, item, model };
