@@ -2,7 +2,28 @@
 // Features: Dynamic Mood State, Repeat-Awareness (Anti-Loop), Hybrid Offline-First + Auto-Learn (Supabase),
 // strict Kore voice lock, 8/8 Noor Gill lore, female gender lock, 5/5 v187 BLOCK_ONLY_HIGH, zero deps.
 
-const VERSION = "v233.1-apk-fix";
+const VERSION = "v233.3-auto-quarantine";
+// In-memory quarantine for restricted/invalid Gemini keys (prevents re-hitting blocked keys)
+const DEAD_KEY_TTL_MS = 6 * 60 * 60 * 1000;
+const deadGeminiKeys = new Map();
+
+function isKeyQuarantined(key) {
+  const ts = deadGeminiKeys.get(key);
+  if (!ts) return false;
+  if (Date.now() - ts > DEAD_KEY_TTL_MS) {
+    deadGeminiKeys.delete(key);
+    return false;
+  }
+  return true;
+}
+
+function quarantineKey(key) {
+  if (key) deadGeminiKeys.set(key, Date.now());
+}
+
+function getActiveGeminiKeys(allKeys) {
+  return allKeys.filter((k) => !isKeyQuarantined(k));
+}
 const STRICT_VOICE_LOCK = "Kore";
 
 const V187_SAFETY_SETTINGS = [
@@ -532,7 +553,20 @@ async function callGeminiWithRotation({ keys, model, systemPrompt, history, mess
         },
         perKeyTimeout
       );
-      if (resp.status === 429 || resp.status === 503 || !resp.ok) continue;
+      if (resp.status === 401 || resp.status === 403) {
+        quarantineKey(apiKey);
+        continue;
+      }
+      if (resp.status === 429 || resp.status === 503) continue;
+      if (!resp.ok) {
+        try {
+          const errText = await resp.text();
+          if (/PERMISSION_DENIED|API_KEY_INVALID|RESTRICTED|SUSPENDED/i.test(errText)) {
+            quarantineKey(apiKey);
+          }
+        } catch {}
+        continue;
+      }
       const data = await resp.json();
       const blockReason = data?.promptFeedback?.blockReason;
       const finishReason = data?.candidates?.[0]?.finishReason;
@@ -627,8 +661,9 @@ export default async function handler(req, res) {
       loreNames: Object.keys(NOOR_FAMILY_LORE).length,
       bankCategories: bankStats.categoryCount,
       bankLines: bankStats.totalLines,
-      keysCount: geminiKeys.length,
+      keysCount: getActiveGeminiKeys(geminiKeys).length,
       geminiKeysConfigured: geminiKeys.length,
+      geminiKeysQuarantined: geminiKeys.filter((k) => isKeyQuarantined(k)).length,
       groqConfigured: Boolean(String(process.env.GROQ_API_KEY || "").trim()),
       supabaseConfigured: getSupabaseConfig().enabled,
       authSecretEnabled: Boolean(String(process.env.NOOR_APP_SECRET || "").trim())
@@ -703,15 +738,27 @@ export default async function handler(req, res) {
     }
   }
 
-  // STEP 3: Online Brain (Gemini -> Groq) for genuinely NEW questions or fresh variety
+  // STEP 3: Safe Online Brain (Groq-First for text to protect Gemini keys; Gemini only for photos or fallback)
   if (!reply) {
     const systemPrompt = buildSystemPrompt({ userName, isOwner, mood, repeatCount, mode, facts: sharedFacts });
     const geminiKeys = parseEnvKeys(process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEYS);
     const geminiModel = String(process.env.GEMINI_MODEL || "gemini-2.5-flash-lite").trim();
 
-    if (geminiKeys.length > 0) {
+    // Text chat tries free Groq FIRST so Gemini projects stay untouched for Kore voice TTS
+    if (!hasImage) {
+      const groq = await callGroqBackup({ systemPrompt, history: recentHistory, message });
+      if (groq) {
+        reply = groq;
+        replySource = "groq_primary";
+      }
+    }
+
+    // Use Gemini only for photo vision or if Groq is not configured/unavailable (capped to 1 safe key by default to stop sweep triggers)
+    const activeGeminiKeys = getActiveGeminiKeys(geminiKeys);
+    if (!reply && activeGeminiKeys.length > 0) {
+      const safeKeys = activeGeminiKeys.slice(0, 2);
       const gem = await callGeminiWithRotation({
-        keys: geminiKeys,
+        keys: safeKeys,
         model: geminiModel,
         systemPrompt,
         history: recentHistory,
@@ -722,13 +769,6 @@ export default async function handler(req, res) {
       if (gem.reply) {
         reply = gem.reply;
         replySource = "gemini";
-      }
-    }
-    if (!reply) {
-      const groq = await callGroqBackup({ systemPrompt, history: recentHistory, message });
-      if (groq) {
-        reply = groq;
-        replySource = "groq_backup";
       }
     }
   }
@@ -746,7 +786,7 @@ export default async function handler(req, res) {
   let supabaseSynced = false;
   if (getSupabaseConfig().enabled) {
     const tasks = [saveMessagePair({ channelId, source, userText: message, modelText: reply })];
-    if (!hasImage && (replySource === "gemini" || replySource === "groq_backup") && !recentReplies.includes(reply)) {
+    if (!hasImage && (replySource === "gemini" || replySource === "groq_primary" || replySource === "groq_backup") && !recentReplies.includes(reply)) {
       tasks.push(saveLearnedReply({ intentKey, mood, userText: message, replyText: reply, source }));
     }
     const results = await Promise.all(tasks);
