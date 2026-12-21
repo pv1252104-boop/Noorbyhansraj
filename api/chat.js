@@ -1,4 +1,4 @@
-```javascript
+javascript
 // Noor v233 — Self-Growing Living Brain (Single-File Drop-In Vercel api/chat.js)
 // Features: Dynamic Mood State, Repeat-Awareness (Anti-Loop), Hybrid Offline-First + Auto-Learn (Supabase),
 // strict Kore voice lock, 8/8 Noor Gill lore, female gender lock, 5/5 v187 BLOCK_ONLY_HIGH, zero deps.
