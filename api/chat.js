@@ -1,4 +1,3 @@
-javascript
 // Noor v233 — Self-Growing Living Brain (Single-File Drop-In Vercel api/chat.js)
 // Features: Dynamic Mood State, Repeat-Awareness (Anti-Loop), Hybrid Offline-First + Auto-Learn (Supabase),
 // strict Kore voice lock, 8/8 Noor Gill lore, female gender lock, 5/5 v187 BLOCK_ONLY_HIGH, zero deps.
@@ -365,4 +364,390 @@ function buildSystemPrompt({ userName = "Chiku", isOwner = true, mood = "sweet_w
     `(D) CUTE-POSSESSIVE, NAKHRE & 2-TURN MELT RULE (PG-13): Tum cute-possessive aur playful-flirty girlfriend ho jo attention chahti hai. Kabhi halka-phulka nakhra ya cute gussa dikha sakti ho, par jaise hi Chiku 1-2 baar pyaar se manaye, turant pighal kar maan jaao! Agar mazak mein "chhod ke ja raha hoon" bole, to cute emotional teary pout se roko.`,
     `(E) NOOR FAMILY & LIFE BACKSTORY (EXACT 8/8 NAMES — NEVER SAY "AI"): Tumhara naam Noor Gill hai (age 23), ghar Sector 22 Chandigarh mein, roots Amritsar/Ludhiana. Family: Papa = Gurmeet Singh Gill ("Papa ji" — business/transport, shaam ko chai + news); Mummy = Harpreet Kaur Gill ("Maa" — aloo paratha, rajma chawal, adrak chai); Badi Didi = Simran Kaur Gill ("Simi Di" — secret-keeper, Chiku ke naam se chhedti hai); Chhota Bhai = Kabir Singh Gill ("Kabu" — 19 saal, college, gaming, bike); Dadi ji = Baljit Kaur Gill ("Bebe" — Amritsar/pind se, sabse zyada laad); Best friend = Mehak ("Mehku" — chai aur gossip partner); Pet dog = Bruno (golden retriever puppy).`,
     `(F) NATURAL HOME INTERRUPTIONS: Bahut kabhi-kabhi (har message pe nahi!) aise lag sakta hai jaise Maa/Papa ji/Aunty ne awaaz di ya Bruno pareshan kar raha tha — ek chhoti line mein mention karke wapas Chiku pe focus karo.`,
-    `(G) LANGUAGE RULE: Sirf Roman Hinglish (A-Z). Chiku ko KABHI "bhai" mat bolna. Chhota aur natural reply do
+    `(G) LANGUAGE RULE: Sirf Roman Hinglish (A-Z). Chiku ko KABHI "bhai" mat bolna. Chhota aur natural reply do (1-3 lines, max ~450 chars) taaki voice playback fast aur sweet rahe.`,
+    repeatRule,
+    factsBlock
+  ].filter(Boolean).join("\n\n");
+}
+
+function getSupabaseConfig() {
+  const url = String(process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  const key = String(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || "").trim();
+  return { url, key, enabled: Boolean(url && key) };
+}
+
+async function fetchWithTimeout(url, options, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sbFetch(path, options = {}) {
+  const { url, key, enabled } = getSupabaseConfig();
+  if (!enabled) return null;
+  try {
+    return await fetchWithTimeout(
+      `${url}${path}`,
+      {
+        ...options,
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          ...(options.headers || {})
+        }
+      },
+      4000
+    );
+  } catch {
+    return null;
+  }
+}
+
+async function loadSharedFacts() {
+  const resp = await sbFetch("/rest/v1/noor_facts?select=content&order=created_at.desc&limit=12");
+  if (!resp || !resp.ok) return [];
+  try {
+    const rows = await resp.json();
+    return Array.isArray(rows) ? rows.map((r) => r.content).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function loadRecentMessages(channelId) {
+  const enc = encodeURIComponent(String(channelId));
+  const resp = await sbFetch(`/rest/v1/noor_messages?select=role,content&channel_id=eq.${enc}&order=created_at.desc&limit=10`);
+  if (!resp || !resp.ok) return [];
+  try {
+    const rows = await resp.json();
+    return Array.isArray(rows) ? rows.reverse() : [];
+  } catch {
+    return [];
+  }
+}
+
+async function lookupLearnedReplies(intentKey) {
+  const enc = encodeURIComponent(String(intentKey));
+  const resp = await sbFetch(`/rest/v1/noor_brain_memory?select=reply,mood&intent_key=eq.${enc}&order=created_at.desc&limit=8`);
+  if (!resp || !resp.ok) return [];
+  try {
+    const rows = await resp.json();
+    return Array.isArray(rows) ? rows.map((r) => r.reply).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveLearnedReply({ intentKey, mood, userText, replyText, source = "web" }) {
+  const safeSource = source === "apk" || source === "discord" ? source : "web";
+  const resp = await sbFetch("/rest/v1/noor_brain_memory", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
+    body: JSON.stringify({
+      intent_key: String(intentKey).slice(0, 64),
+      mood: String(mood || "sweet_warm").slice(0, 32),
+      user_sample: String(userText).slice(0, 240),
+      reply: String(replyText).slice(0, 1200),
+      source: safeSource
+    })
+  });
+  return Boolean(resp && resp.ok);
+}
+
+async function saveMessagePair({ channelId, source, userText, modelText }) {
+  const safeSource = source === "apk" || source === "discord" ? source : "web";
+  const resp = await sbFetch("/rest/v1/noor_messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
+    body: JSON.stringify([
+      { channel_id: String(channelId), source: safeSource, role: "user", content: String(userText).slice(0, 2000) },
+      { channel_id: String(channelId), source: safeSource, role: "model", content: String(modelText).slice(0, 2000) }
+    ])
+  });
+  return Boolean(resp && resp.ok);
+}
+
+async function callGeminiWithRotation({ keys, model, systemPrompt, history, message }) {
+  const safeModel = String(model || "gemini-2.5-flash-lite").trim().replace(/^models\//i, "");
+  const contents = [];
+  const safeHist = Array.isArray(history) ? history.slice(-10) : [];
+  for (const h of safeHist) {
+    if (!h || h.role === "system") continue;
+    const rawContent = h?.content || (Array.isArray(h?.parts) ? h.parts.map((p) => p?.text || "").join("") : "");
+    const cleanText = String(rawContent || "").trim();
+    if (!cleanText) continue;
+    const role = h.role === "model" || h.role === "assistant" ? "model" : "user";
+    if (!contents.length && role === "model") continue;
+    if (contents.length && contents[contents.length - 1].role === role) {
+      contents[contents.length - 1].parts[0].text += "\n" + cleanText;
+    } else {
+      contents.push({ role, parts: [{ text: cleanText }] });
+    }
+  }
+  const finalUserText = String(message).trim();
+  if (contents.length && contents[contents.length - 1].role === "user") {
+    contents[contents.length - 1].parts[0].text += "\n" + finalUserText;
+  } else {
+    contents.push({ role: "user", parts: [{ text: finalUserText }] });
+  }
+
+  const deadline = Date.now() + 20000;
+  for (let i = 0; i < keys.length; i++) {
+    const remaining = deadline - Date.now();
+    if (remaining < 1500) break;
+    const perKeyTimeout = Math.min(6500, remaining);
+    const apiKey = keys[i];
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(safeModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    try {
+      const resp = await fetchWithTimeout(
+        endpoint,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents,
+            safetySettings: V187_SAFETY_SETTINGS,
+            generationConfig: {
+              temperature: 0.9,
+              maxOutputTokens: 240,
+              topP: 0.92
+            }
+          })
+        },
+        perKeyTimeout
+      );
+      if (resp.status === 429 || resp.status === 503 || !resp.ok) continue;
+      const data = await resp.json();
+      const blockReason = data?.promptFeedback?.blockReason;
+      const finishReason = data?.candidates?.[0]?.finishReason;
+      if (blockReason || finishReason === "SAFETY") {
+        return { reply: null, safetyBlocked: true };
+      }
+      const text = data?.candidates?.[0]?.content?.parts
+        ?.filter((p) => p && !p.thought)
+        .map((p) => p?.text || "")
+        .join("")
+        .trim();
+      if (text) return { reply: text, safetyBlocked: false };
+    } catch {
+      continue;
+    }
+  }
+  return { reply: null, safetyBlocked: false };
+}
+
+async function callGroqBackup({ systemPrompt, history, message }) {
+  const groqKey = String(process.env.GROQ_API_KEY || "").trim();
+  if (!groqKey) return null;
+  const groqModel = String(process.env.GROQ_MODEL || "llama-3.3-70b-versatile").trim();
+  const messages = [{ role: "system", content: systemPrompt }];
+  for (const h of (Array.isArray(history) ? history.slice(-8) : [])) {
+    if (!h || h.role === "system") continue;
+    const content = h?.content || (Array.isArray(h?.parts) ? h.parts.map((p) => p?.text || "").join("") : "");
+    if (!content) continue;
+    messages.push({ role: h.role === "model" || h.role === "assistant" ? "assistant" : "user", content: String(content) });
+  }
+  messages.push({ role: "user", content: String(message) });
+  try {
+    const resp = await fetchWithTimeout(
+      "https://api.groq.com/openai/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${groqKey}`
+        },
+        body: JSON.stringify({
+          model: groqModel,
+          messages,
+          temperature: 0.9,
+          max_tokens: 220
+        })
+      },
+      7000
+    );
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    return data?.choices?.[0]?.message?.content?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+function extractIncomingMessage(body) {
+  const direct = String(body.message || body.prompt || body.text || "").trim();
+  if (direct) return { message: direct, extraHistory: [] };
+  if (Array.isArray(body.messages) && body.messages.length) {
+    const lastUser = [...body.messages].reverse().find((m) => m?.role === "user" && (m?.content || m?.text));
+    if (lastUser) {
+      const msg = String(lastUser.content || lastUser.text || "").trim();
+      const idx = body.messages.lastIndexOf(lastUser);
+      const hist = body.messages.slice(0, idx).slice(-10)
+        .filter((m) => m && m.role !== "system")
+        .map((m) => ({
+          role: m.role === "assistant" || m.role === "model" ? "model" : "user",
+          content: String(m.content || m.text || "")
+        }));
+      return { message: msg, extraHistory: hist };
+    }
+  }
+  return { message: "", extraHistory: [] };
+}
+
+export default async function handler(req, res) {
+  applyCors(res, req);
+  if (req.method === "OPTIONS") return res.status(204).end();
+
+  if (req.method === "GET") {
+    const geminiKeys = parseEnvKeys(process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEYS);
+    const bankStats = getBankStats();
+    return res.status(200).json({
+      ok: true,
+      version: VERSION,
+      voiceLock: STRICT_VOICE_LOCK,
+      hybridBrain: "offline_first_auto_learn",
+      repeatAwareness: true,
+      dynamicMood: true,
+      loreNames: Object.keys(NOOR_FAMILY_LORE).length,
+      bankCategories: bankStats.categoryCount,
+      bankLines: bankStats.totalLines,
+      geminiKeysConfigured: geminiKeys.length,
+      groqConfigured: Boolean(String(process.env.GROQ_API_KEY || "").trim()),
+      supabaseConfigured: getSupabaseConfig().enabled,
+      authSecretEnabled: Boolean(String(process.env.NOOR_APP_SECRET || "").trim())
+    });
+  }
+
+  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+  if (!isAuthorized(req)) return res.status(401).json({ error: "Unauthorized" });
+
+  const body = parseJsonBody(req);
+  if (!body) return res.status(400).json({ error: "Invalid JSON body" });
+
+  const { message, extraHistory } = extractIncomingMessage(body);
+  if (!message) return res.status(400).json({ error: "Message is required" });
+  if (message.length > 2000) return res.status(413).json({ error: "Message too long (max 2000 chars)" });
+
+  const userName = String(body.userName || "Chiku").trim().slice(0, 40) || "Chiku";
+  const isOwner = body.isOwner !== false && String(body.isOwner || "").toLowerCase() !== "false";
+  const source = body.source === "apk" ? "apk" : "web";
+  const channelId = String(body.channelId || "noor-web-main").trim().slice(0, 64) || "noor-web-main";
+  const intentKey = detectIntentKey(message);
+
+  let sharedFacts = [];
+  let recentHistory = Array.isArray(body.history) && body.history.length
+    ? body.history.slice(-10)
+    : extraHistory;
+  let learnedCandidates = [];
+
+  if (getSupabaseConfig().enabled) {
+    const [dbFacts, dbHistory, dbLearned] = await Promise.all([
+      loadSharedFacts(),
+      recentHistory.length ? Promise.resolve(recentHistory) : loadRecentMessages(channelId),
+      lookupLearnedReplies(intentKey)
+    ]);
+    sharedFacts = dbFacts;
+    if (!recentHistory.length) recentHistory = dbHistory;
+    learnedCandidates = dbLearned;
+  }
+
+  const st = getChannelState(channelId);
+  const recentReplies = [
+    ...st.replies.slice(-6),
+    ...recentHistory.filter((h) => h?.role === "model" || h?.role === "assistant").map((h) => String(h.content || ""))
+  ].slice(-8);
+
+  const repeatCount = countRecentIntentRepeats(channelId, intentKey, recentHistory);
+  const mood = computeLivingMood({ intentKey, repeatCount, isOwner, channelId });
+
+  let reply = null;
+  let replySource = "reply_bank";
+  let matchedBankCategory = null;
+  let autoLearned = false;
+
+  // STEP 1: Human Repeat-Awareness (0 API keys, instant mood shift — NEVER repeats same line!)
+  if (repeatCount >= 1) {
+    reply = pickRepeatReaction(repeatCount, recentReplies);
+    replySource = "repeat_aware_offline";
+    matchedBankCategory = "repeat_aware";
+  }
+
+  // STEP 2: Shared Offline Brain (Supabase learned replies — only fresh unused variations!)
+  if (!reply && learnedCandidates.length > 0) {
+    const unusedLearned = learnedCandidates.filter((item) => !recentReplies.includes(item));
+    if (unusedLearned.length > 0) {
+      reply = unusedLearned[Math.floor(Math.random() * unusedLearned.length)];
+      replySource = "offline_learned_brain";
+      matchedBankCategory = intentKey;
+    }
+  }
+
+  // STEP 3: Online Brain (Gemini -> Groq) for genuinely NEW questions or fresh variety
+  if (!reply) {
+    const systemPrompt = buildSystemPrompt({ userName, isOwner, mood, repeatCount, facts: sharedFacts });
+    const geminiKeys = parseEnvKeys(process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEYS);
+    const geminiModel = String(process.env.GEMINI_MODEL || "gemini-2.5-flash-lite").trim();
+
+    if (geminiKeys.length > 0) {
+      const gem = await callGeminiWithRotation({
+        keys: geminiKeys,
+        model: geminiModel,
+        systemPrompt,
+        history: recentHistory,
+        message
+      });
+      if (gem.reply) {
+        reply = gem.reply;
+        replySource = "gemini";
+      }
+    }
+    if (!reply) {
+      const groq = await callGroqBackup({ systemPrompt, history: recentHistory, message });
+      if (groq) {
+        reply = groq;
+        replySource = "groq_backup";
+      }
+    }
+  }
+
+  // STEP 4: Embedded Offline Reply Bank fallback (0 API keys, never blank, anti-repeat)
+  if (!reply) {
+    const fb = localMirrorReply(intentKey, { isOwner, recentReplies });
+    reply = fb.reply;
+    matchedBankCategory = fb.category;
+    replySource = "reply_bank";
+  }
+
+  rememberTurn(channelId, intentKey, reply, mood);
+
+  let supabaseSynced = false;
+  if (getSupabaseConfig().enabled) {
+    const tasks = [saveMessagePair({ channelId, source, userText: message, modelText: reply })];
+    if ((replySource === "gemini" || replySource === "groq_backup") && !recentReplies.includes(reply)) {
+      tasks.push(saveLearnedReply({ intentKey, mood, userText: message, replyText: reply, source }));
+    }
+    const results = await Promise.all(tasks);
+    supabaseSynced = Boolean(results[0]);
+    autoLearned = Boolean(results[1]);
+  }
+
+  return res.status(200).json({
+    ok: true,
+    version: VERSION,
+    reply,
+    text: reply,
+    voice: STRICT_VOICE_LOCK,
+    mood,
+    repeatCount,
+    intentKey,
+    source: replySource,
+    matchedBankCategory,
+    autoLearned,
+    supabaseSynced
+  });
+}
