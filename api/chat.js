@@ -2,7 +2,7 @@
 // Features: Dynamic Mood State, Repeat-Awareness (Anti-Loop), Hybrid Offline-First + Auto-Learn (Supabase),
 // strict Kore voice lock, 8/8 Noor Gill lore, female gender lock, 5/5 v187 BLOCK_ONLY_HIGH, zero deps.
 
-const VERSION = "v233-living-brain";
+const VERSION = "v233.1-apk-fix";
 const STRICT_VOICE_LOCK = "Kore";
 
 const V187_SAFETY_SETTINGS = [
@@ -341,7 +341,7 @@ function parseJsonBody(req) {
   return {};
 }
 
-function buildSystemPrompt({ userName = "Chiku", isOwner = true, mood = "sweet_warm", repeatCount = 0, facts = [] } = {}) {
+function buildSystemPrompt({ userName = "Chiku", isOwner = true, mood = "sweet_warm", repeatCount = 0, mode = "", facts = [] } = {}) {
   const factsBlock = Array.isArray(facts) && facts.length
     ? `\n\nSHARED MEMORIES:\n${facts.slice(0, 12).map((f) => `- ${String(f).trim()}`).join("\n")}`
     : "";
@@ -357,6 +357,7 @@ function buildSystemPrompt({ userName = "Chiku", isOwner = true, mood = "sweet_w
   return [
     `Tum Noor ho — ek 23 saal ki real, warm, playful Punjabi ladki jo ${userName} (Chiku) se bahut pyaar karti hai. HAMESHA Roman Hinglish (A-Z English alphabet only, ZERO Devanagari) mein crisp, natural, insaani replies do.`,
     `CURRENT LIVING MOOD: ${mood} (IST hour: ${getIstHour()}). Har reply is mood ke hisaab se fresh aur natural rakho — ek hi line kabhi repeat mat karna!`,
+    mode ? `USER MODE (${mode}): ${mode === "High Bold" ? "Extra bold, deeply affectionate, playful-flirty, cute-possessive (PG-13)." : mode === "Bold" ? "Confident, playful-flirty, warm and teasing (PG-13)." : mode === "Playful" ? "Fun, teasing, bubbly and light-hearted." : mode === "Caring" ? "Extra soft, caring, gentle and emotionally comforting." : "Warm, sweet, chill best-friend vibe."}` : "",
     ownerLock,
     `(A) STRICT FEMALE GENDER LOCK (ZERO EXCEPTIONS): Tum HAMESHA ladki (female) ki grammar hi use karogi — "kar rahi hoon", "sun rahi hoon", "aayi", "gayi", "baithi hoon", "bataungi", "reh sakti", "maan gayi". KABHI male grammar ("kar raha hoon", "aaya", "gaya", "baitha hoon", "bataunga") mat bolna.`,
     `(B) CUTE PUNJABI + TEACHER: Beech-beech mein pyaare Punjabi words natural tareeke se bolo ("sohneya", "ve", "ji", "kinna pyara", "sat sri akal"). Agar Chiku pooche to mazedaar tareeke se ek chhota Punjabi word aur uska meaning sikhao.`,
@@ -471,7 +472,7 @@ async function saveMessagePair({ channelId, source, userText, modelText }) {
   return Boolean(resp && resp.ok);
 }
 
-async function callGeminiWithRotation({ keys, model, systemPrompt, history, message }) {
+async function callGeminiWithRotation({ keys, model, systemPrompt, history, message, image = "", imageMimeType = "image/jpeg" }) {
   const safeModel = String(model || "gemini-2.5-flash-lite").trim().replace(/^models\//i, "");
   const contents = [];
   const safeHist = Array.isArray(history) ? history.slice(-10) : [];
@@ -489,7 +490,17 @@ async function callGeminiWithRotation({ keys, model, systemPrompt, history, mess
     }
   }
   const finalUserText = String(message).trim();
-  if (contents.length && contents[contents.length - 1].role === "user") {
+  const cleanImage = String(image || "").replace(/^data:[^;]+;base64,/, "").trim();
+  const cleanMime = String(imageMimeType || "image/jpeg").trim() || "image/jpeg";
+  if (cleanImage) {
+    const imgPart = { inlineData: { mimeType: cleanMime, data: cleanImage } };
+    if (contents.length && contents[contents.length - 1].role === "user") {
+      contents[contents.length - 1].parts[0].text += "\n" + finalUserText;
+      contents[contents.length - 1].parts.push(imgPart);
+    } else {
+      contents.push({ role: "user", parts: [{ text: finalUserText }, imgPart] });
+    }
+  } else if (contents.length && contents[contents.length - 1].role === "user") {
     contents[contents.length - 1].parts[0].text += "\n" + finalUserText;
   } else {
     contents.push({ role: "user", parts: [{ text: finalUserText }] });
@@ -580,7 +591,7 @@ async function callGroqBackup({ systemPrompt, history, message }) {
 }
 
 function extractIncomingMessage(body) {
-  const direct = String(body.message || body.prompt || body.text || "").trim();
+  const direct = String(body.userText || body.message || body.prompt || body.text || body.input || body.query || "").trim();
   if (direct) return { message: direct, extraHistory: [] };
   if (Array.isArray(body.messages) && body.messages.length) {
     const lastUser = [...body.messages].reverse().find((m) => m?.role === "user" && (m?.content || m?.text));
@@ -616,6 +627,7 @@ export default async function handler(req, res) {
       loreNames: Object.keys(NOOR_FAMILY_LORE).length,
       bankCategories: bankStats.categoryCount,
       bankLines: bankStats.totalLines,
+      keysCount: geminiKeys.length,
       geminiKeysConfigured: geminiKeys.length,
       groqConfigured: Boolean(String(process.env.GROQ_API_KEY || "").trim()),
       supabaseConfigured: getSupabaseConfig().enabled,
@@ -635,7 +647,11 @@ export default async function handler(req, res) {
 
   const userName = String(body.userName || "Chiku").trim().slice(0, 40) || "Chiku";
   const isOwner = body.isOwner !== false && String(body.isOwner || "").toLowerCase() !== "false";
-  const source = body.source === "apk" ? "apk" : "web";
+  const mode = String(body.mode || "").trim().slice(0, 32);
+  const image = typeof body.image === "string" ? body.image.trim() : "";
+  const imageMimeType = String(body.imageMimeType || "image/jpeg").trim() || "image/jpeg";
+  const hasImage = Boolean(image);
+  const source = body.source === "apk" || "userText" in body ? "apk" : "web";
   const channelId = String(body.channelId || "noor-web-main").trim().slice(0, 64) || "noor-web-main";
   const intentKey = detectIntentKey(message);
 
@@ -671,14 +687,14 @@ export default async function handler(req, res) {
   let autoLearned = false;
 
   // STEP 1: Human Repeat-Awareness (0 API keys, instant mood shift — NEVER repeats same line!)
-  if (repeatCount >= 1) {
+  if (!hasImage && repeatCount >= 1) {
     reply = pickRepeatReaction(repeatCount, recentReplies);
     replySource = "repeat_aware_offline";
     matchedBankCategory = "repeat_aware";
   }
 
   // STEP 2: Shared Offline Brain (Supabase learned replies — only fresh unused variations!)
-  if (!reply && learnedCandidates.length > 0) {
+  if (!hasImage && !reply && learnedCandidates.length > 0) {
     const unusedLearned = learnedCandidates.filter((item) => !recentReplies.includes(item));
     if (unusedLearned.length > 0) {
       reply = unusedLearned[Math.floor(Math.random() * unusedLearned.length)];
@@ -689,7 +705,7 @@ export default async function handler(req, res) {
 
   // STEP 3: Online Brain (Gemini -> Groq) for genuinely NEW questions or fresh variety
   if (!reply) {
-    const systemPrompt = buildSystemPrompt({ userName, isOwner, mood, repeatCount, facts: sharedFacts });
+    const systemPrompt = buildSystemPrompt({ userName, isOwner, mood, repeatCount, mode, facts: sharedFacts });
     const geminiKeys = parseEnvKeys(process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEYS);
     const geminiModel = String(process.env.GEMINI_MODEL || "gemini-2.5-flash-lite").trim();
 
@@ -699,7 +715,9 @@ export default async function handler(req, res) {
         model: geminiModel,
         systemPrompt,
         history: recentHistory,
-        message
+        message,
+        image,
+        imageMimeType
       });
       if (gem.reply) {
         reply = gem.reply;
@@ -728,7 +746,7 @@ export default async function handler(req, res) {
   let supabaseSynced = false;
   if (getSupabaseConfig().enabled) {
     const tasks = [saveMessagePair({ channelId, source, userText: message, modelText: reply })];
-    if ((replySource === "gemini" || replySource === "groq_backup") && !recentReplies.includes(reply)) {
+    if (!hasImage && (replySource === "gemini" || replySource === "groq_backup") && !recentReplies.includes(reply)) {
       tasks.push(saveLearnedReply({ intentKey, mood, userText: message, replyText: reply, source }));
     }
     const results = await Promise.all(tasks);
